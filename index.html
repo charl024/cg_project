@@ -3,792 +3,399 @@
 
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Space Taxi: Another Dimension</title>
   <style>
-  body {
-    margin: 0;
-    height: 100vh;
-    display: flex;
-    flex-direction: column;
-    font-family: 'Courier New', monospace;
-    background:
-      radial-gradient(circle at top, #241539 0%, #05030b 55%, #000000 100%);
-    color: #cde8ff;
-    letter-spacing: 0.04em;
-  }
-
-  .headerText {
-    padding: 16px 32px 10px;
-    border-bottom: 2px solid #2b203f;
-    background:
-      radial-gradient(circle at top, #341f53 0%, #130b22 40%, #05030b 100%);
-    box-shadow:
-      0 0 40px rgba(0, 255, 160, 0.2),
-      inset 0 -4px 10px rgba(0, 0, 0, 0.8);
-  }
-
-  .headerTitle {
-    margin: 0;
-    font-size: 26px;
-    color: #fffbcc;
-    text-shadow:
-      0 0 6px #ffd700,
-      0 0 18px #ff9900,
-      2px 2px 0 #000;
-  }
-
-  .headerSubtitle {
-    margin: 6px 0 8px;
-    font-size: 13px;
-    color: #9fdcff;
-    text-shadow: 0 0 6px rgba(0, 180, 255, 0.7);
-  }
-
-  .headerMeta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin: 4px 0 0;
-  }
-
-  .metaChip {
-    padding: 2px 10px;
-    border-radius: 999px;
-    border: 1px solid rgba(0, 255, 160, 0.4);
-    background: linear-gradient(90deg, rgba(8, 40, 30, 0.9), rgba(12, 60, 45, 0.9));
-    color: #b8ffe4;
-    font-size: 11px;
-  }
-
-  /* Main layout */
-  .mainContent {
-    flex: 1;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-  }
-
-  .canvasContainer {
-    display: flex;
-    flex-direction: row;
-    align-items: flex-start;
-    justify-content: center;
-    gap: 32px;
-    padding: 16px 24px 32px;
-  }
-
-  .infoColumn {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 14px;
-    min-width: 260px;
-    max-width: 320px;
-    font-size: 13px;
-    margin-left: 110px;
-  }
-
-  .infoPanel {
-    padding: 14px 16px 16px;
-    border-radius: 12px;
-    border: 1px solid #2f3f5e;
-    background:
-      linear-gradient(145deg, rgba(7, 12, 24, 0.96), rgba(3, 7, 16, 0.96));
-    box-shadow:
-      0 0 24px rgba(0, 255, 160, 0.16),
-      0 0 40px rgba(0, 80, 200, 0.2);
-  }
-
-  .infoTitle {
-    font-size: 14px;
-    color: #fffbcc;
-    margin-bottom: 8px;
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
-  }
-
-  .infoSection {
-    margin-bottom: 10px;
-  }
-
-  .infoSectionTitle {
-    font-size: 12px;
-    text-transform: uppercase;
-    color: #9ad4ff;
-    margin-bottom: 6px;
-    letter-spacing: 0.12em;
-  }
-
-  .keyRow {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 4px;
-  }
-
-  .keyChip {
-    min-width: 54px;
-    padding: 2px 8px;
-    border-radius: 6px;
-    border: 1px solid rgba(180, 225, 255, 0.5);
-    background: radial-gradient(circle at top, #233a5a 0%, #07101f 60%);
-    color: #e2f4ff;
-    font-size: 11px;
-    text-align: center;
-  }
-
-  .keyDesc {
-    flex: 1;
-    color: #c0d4ff;
-    font-size: 12px;
-  }
-
-  /* How-to-play list */
-  .infoList {
-    list-style: none;
-    padding-left: 0;
-    margin: 0;
-  }
-
-  .infoList li {
-    margin-bottom: 4px;
-    color: #c0d4ff;
-    font-size: 12px;
-  }
-
-  .infoHighlight {
-    color: #7dffb8;
-    font-weight: bold;
-  }
-
-  .infoSubtle {
-    color: #9aa4c2;
-    font-size: 11px;
-  }
-
-  .crtHint {
-    font-size: 11px;
-    color: #8ea2c8;
-    text-align: center;
-  }
-
-  .crtHint .keyChip {
-    display: inline-block;
-    min-width: auto;
-    padding: 1px 6px;
-    font-size: 10px;
-  }
-
-  #gameUI {
-    position: absolute;
-    bottom: 0;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 1080px;
-    height: 60px;
-    background: linear-gradient(to bottom, #8B7355 0%, #6B5345 100%);
-    border: 3px solid #5D8A3A;
-    border-bottom: none;
-    font-family: 'Courier New', monospace;
-    font-weight: bold;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 0 20px;
-    box-sizing: border-box;
-    color: #FFF;
-    text-shadow: 2px 2px 0px #000;
-    z-index: 100;
-  }
-
-  /* CRT Overlay Effect */
-  #crtOverlay {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-    z-index: 200;
-    display: none;
-    border-radius: 10px;
-    overflow: hidden;
-  }
-
-  #crtOverlay.active {
-    display: block;
-  }
-
-  /* Scanlines */
-  #crtOverlay::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: repeating-linear-gradient(
-      0deg,
-      rgba(0, 0, 0, 0.15),
-      rgba(0, 0, 0, 0.15) 1px,
-      transparent 1px,
-      transparent 2px
-    );
-    pointer-events: none;
-  }
-
-  /* Vignette and screen glow */
-  #crtOverlay::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: radial-gradient(
-      ellipse at center,
-      transparent 0%,
-      transparent 60%,
-      rgba(0, 0, 0, 0.4) 100%
-    );
-    pointer-events: none;
-  }
-
-  /* Game container with CRT curvature when active */
-  .game-wrapper {
-    position: relative;
-    display: inline-block;
-  }
-
-  .game-wrapper.crt-active {
-    transform: perspective(1000px) rotateX(1deg);
-    border-radius: 20px;
-    box-shadow:
-      0 0 100px rgba(100, 200, 100, 0.15),
-      inset 0 0 50px rgba(0, 0, 0, 0.3);
-  }
-
-  .game-wrapper.crt-active #glcanvas {
-    border-radius: 15px;
-  }
-
-  .game-wrapper.crt-active #gameUI {
-    border-radius: 0 0 15px 15px;
-  }
-
-  /* CRT effects on crash/level overlays */
-  .game-wrapper.crt-active .crash-overlay,
-  .game-wrapper.crt-active .level-overlay {
-    background-blend-mode: screen;
-  }
-
-  .game-wrapper.crt-active .crash-text,
-  .game-wrapper.crt-active .level-text,
-  .game-wrapper.crt-active .level-subtext {
-    animation-name: crashTextAnimCRT, textFlicker;
-    text-shadow:
-      0 0 20px currentColor,
-      0 0 40px currentColor,
-      4px 4px 0 #000,
-      -1px 0 rgba(255, 0, 0, 0.5),
-      1px 0 rgba(0, 255, 255, 0.5);
-  }
-
-  .game-wrapper.crt-active .crash-text::before,
-  .game-wrapper.crt-active .level-text::before,
-  .game-wrapper.crt-active .level-subtext::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: repeating-linear-gradient(
-      0deg,
-      transparent,
-      transparent 2px,
-      rgba(0, 0, 0, 0.3) 2px,
-      rgba(0, 0, 0, 0.3) 4px
-    );
-    pointer-events: none;
-  }
-
-  @keyframes textFlicker {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.95; }
-    52% { opacity: 1; }
-    54% { opacity: 0.9; }
-    56% { opacity: 1; }
-  }
-
-  .ui-section {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 18px;
-  }
-
-  .ui-label {
-    color: #FFD700;
-  }
-
-  .ui-value {
-    color: #FFF;
-    min-width: 60px;
-  }
-
-  .fuel-gauge {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-  }
-
-  .fuel-bar-container {
-    width: 150px;
-    height: 20px;
-    background: #2a2a2a;
-    border: 2px solid #555;
-    position: relative;
-    overflow: hidden;
-  }
-
-  .fuel-bar {
-    height: 100%;
-    background: linear-gradient(to right, #ff0000 0%, #ffff00 50%, #00ff00 100%);
-    transition: width 0.3s ease;
-    width: 100%;
-  }
-
-  .lives-display {
-    display: flex;
-    gap: 5px;
-  }
-
-  .life-icon {
-    width: 20px;
-    height: 20px;
-    background: #FFD700;
-    border-radius: 50%;
-    border: 2px solid #FFF;
-  }
-
-  .life-icon.lost {
-    background: #333;
-    border-color: #555;
-  }
-
-  /* Crash Animation Overlay */
-  .crash-overlay {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: radial-gradient(circle, rgba(255, 100, 0, 0.8) 0%, rgba(255, 0, 0, 0.6) 50%, transparent 70%);
-    z-index: 200;
-    pointer-events: none;
-    animation: crashFlash 0.8s ease-out forwards;
-  }
-
-  .crash-overlay.hidden {
-    display: none;
-  }
-
-  .crash-text {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    font-family: 'Courier New', monospace;
-    font-size: 64px;
-    font-weight: bold;
-    color: #ff0000;
-    text-shadow: 0 0 20px #ff0000, 0 0 40px #ff6600, 4px 4px 0 #000;
-    z-index: 201;
-    pointer-events: none;
-    animation: crashTextAnim 1.2s ease-out forwards;
-  }
-
-  .crash-text.hidden {
-    display: none;
-  }
-
-  @keyframes crashFlash {
-    0% {
-      opacity: 1;
-      transform: scale(1);
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: #000;
     }
-    20% {
-      opacity: 1;
-    }
-    100% {
-      opacity: 0;
-      transform: scale(1.5);
-    }
-  }
 
-  @keyframes crashTextAnim {
-    0% {
-      opacity: 0;
-      transform: translate(-50%, -50%) scale(0.5);
+    /* game fills the window, inset by a black border */
+    .game-wrapper {
+      position: fixed;
+      inset: 16px;
+      overflow: hidden;
     }
-    15% {
-      opacity: 1;
-      transform: translate(-50%, -50%) scale(1.2);
-    }
-    30% {
-      transform: translate(-50%, -50%) scale(1);
-    }
-    70% {
-      opacity: 1;
-    }
-    100% {
-      opacity: 0;
-      transform: translate(-50%, -50%) scale(1) translateY(-20px);
-    }
-  }
 
-  /* Level Advance Overlay */
-  .level-overlay {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: radial-gradient(ellipse at center, rgba(0, 100, 0, 0.6) 0%, rgba(0, 50, 0, 0.8) 100%);
-    z-index: 200;
-    pointer-events: none;
-    animation: levelFlash 2s ease-out forwards;
-  }
-
-  .level-overlay.hidden {
-    display: none;
-  }
-
-  .level-text {
-    position: absolute;
-    top: 40%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    font-family: 'Courier New', monospace;
-    font-size: 48px;
-    font-weight: bold;
-    color: #00ff00;
-    text-shadow: 0 0 20px #00ff00, 0 0 40px #00ff66, 4px 4px 0 #000;
-    z-index: 201;
-    pointer-events: none;
-    text-align: center;
-    animation: levelTextAnim 2s ease-out forwards;
-  }
-
-  .level-text.hidden {
-    display: none;
-  }
-
-  .level-subtext {
-    position: absolute;
-    top: 55%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    font-family: 'Courier New', monospace;
-    font-size: 24px;
-    font-weight: bold;
-    color: #ffff00;
-    text-shadow: 0 0 10px #ffff00, 2px 2px 0 #000;
-    z-index: 201;
-    pointer-events: none;
-    text-align: center;
-    animation: levelSubtextAnim 2s ease-out forwards;
-  }
-
-  .level-subtext.hidden {
-    display: none;
-  }
-
-  @keyframes levelFlash {
-    0% {
-      opacity: 0;
+    #glcanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
     }
-    20% {
-      opacity: 1;
-    }
-    80% {
-      opacity: 1;
-    }
-    100% {
-      opacity: 0;
-    }
-  }
 
-  @keyframes levelTextAnim {
-    0% {
-      opacity: 0;
-      transform: translate(-50%, -50%) scale(0.3);
-    }
-    20% {
-      opacity: 1;
-      transform: translate(-50%, -50%) scale(1.1);
-    }
-    30% {
-      transform: translate(-50%, -50%) scale(1);
-    }
-    80% {
-      opacity: 1;
-      transform: translate(-50%, -50%) scale(1);
-    }
-    100% {
-      opacity: 0;
-      transform: translate(-50%, -50%) scale(1.2);
-    }
-  }
+    /* ---------- HUD ---------- */
 
-  @keyframes levelSubtextAnim {
-    0% {
-      opacity: 0;
+    #gameUI {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      height: 60px;
+      box-sizing: border-box;
+      padding: 0 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: linear-gradient(to bottom, #8B7355 0%, #6B5345 100%);
+      border: 3px solid #5D8A3A;
+      border-bottom: none;
+      font-family: 'Courier New', monospace;
+      font-weight: bold;
+      color: #FFF;
+      text-shadow: 2px 2px 0px #000;
+      z-index: 100;
     }
-    30% {
-      opacity: 0;
+
+    .ui-section {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 18px;
     }
-    50% {
-      opacity: 1;
+
+    .ui-label {
+      color: #FFD700;
     }
-    80% {
-      opacity: 1;
+
+    .ui-value {
+      color: #FFF;
+      min-width: 60px;
     }
-    100% {
-      opacity: 0;
+
+    .fuel-gauge {
+      gap: 5px;
     }
-  }
 
-  .gameover-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: radial-gradient(circle, rgba(120, 0, 140, 0.8) 0%, rgba(40, 0, 60, 0.8) 50%, transparent 80%);
-  z-index: 200;
-  pointer-events: none;
-  animation: gameOverFlash 1.8s ease-out forwards;
-}
+    .fuel-empty {
+      color: #ff6666;
+    }
 
-.gameover-overlay.hidden {
-  display: none;
-}
+    .fuel-full {
+      color: #66ff66;
+    }
 
-.gameover-text {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  font-family: 'Courier New', monospace;
-  font-size: 72px;
-  font-weight: bold;
-  color: #ff00ff;
-  text-shadow:
-      0 0 25px #ff00ff,
-      0 0 50px #aa00aa,
-      4px 4px 0 #000;
-  z-index: 201;
-  pointer-events: none;
-  animation: gameOverTextAnim 2.2s ease-out forwards;
-}
+    .fuel-bar-container {
+      position: relative;
+      width: 150px;
+      height: 20px;
+      overflow: hidden;
+      background: #2a2a2a;
+      border: 2px solid #555;
+    }
 
-.gameover-text.hidden {
-  display: none;
-}
+    .fuel-bar {
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(to right, #ff0000 0%, #ffff00 50%, #00ff00 100%);
+      transition: width 0.3s ease;
+    }
 
-@keyframes gameOverFlash {
-  0% {
-    opacity: 0;
-    transform: scale(1);
-  }
-  20% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.1);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.3);
-  }
-}
+    .lives-display {
+      display: flex;
+      gap: 5px;
+    }
 
-@keyframes gameOverTextAnim {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.4);
-  }
-  20% {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1.3);
-  }
-  40% {
-    transform: translate(-50%, -50%) scale(1.0);
-  }
-  70% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(1.2);
-  }
-}
-  
+    .life-icon {
+      width: 20px;
+      height: 20px;
+      background: #FFD700;
+      border-radius: 50%;
+      border: 2px solid #FFF;
+    }
 
-</style>
+    .life-icon.lost {
+      background: #333;
+      border-color: #555;
+    }
+
+    /* ---------- Overlays (crash / level up / game over) ---------- */
+
+    .hidden {
+      display: none;
+    }
+
+    .crash-overlay,
+    .level-overlay,
+    .gameover-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 200;
+      pointer-events: none;
+    }
+
+    .crash-text,
+    .level-text,
+    .level-subtext,
+    .gameover-text {
+      position: absolute;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-family: 'Courier New', monospace;
+      font-weight: bold;
+      text-align: center;
+      z-index: 201;
+      pointer-events: none;
+    }
+
+    .crash-overlay {
+      background: radial-gradient(circle, rgba(255, 100, 0, 0.8) 0%, rgba(255, 0, 0, 0.6) 50%, transparent 70%);
+      animation: crashFlash 0.8s ease-out forwards;
+    }
+
+    .crash-text {
+      top: 50%;
+      font-size: 64px;
+      color: #ff0000;
+      text-shadow: 0 0 20px #ff0000, 0 0 40px #ff6600, 4px 4px 0 #000;
+      animation: crashTextAnim 1.2s ease-out forwards;
+    }
+
+    .level-overlay {
+      background: radial-gradient(ellipse at center, rgba(0, 100, 0, 0.6) 0%, rgba(0, 50, 0, 0.8) 100%);
+      animation: levelFlash 2s ease-out forwards;
+    }
+
+    .level-text {
+      top: 40%;
+      font-size: 48px;
+      color: #00ff00;
+      text-shadow: 0 0 20px #00ff00, 0 0 40px #00ff66, 4px 4px 0 #000;
+      animation: levelTextAnim 2s ease-out forwards;
+    }
+
+    .level-subtext {
+      top: 55%;
+      font-size: 24px;
+      color: #ffff00;
+      text-shadow: 0 0 10px #ffff00, 2px 2px 0 #000;
+      animation: levelSubtextAnim 2s ease-out forwards;
+    }
+
+    .gameover-overlay {
+      background: radial-gradient(circle, rgba(120, 0, 140, 0.8) 0%, rgba(40, 0, 60, 0.8) 50%, transparent 80%);
+      animation: gameOverFlash 1.8s ease-out forwards;
+    }
+
+    .gameover-text {
+      top: 50%;
+      font-size: 72px;
+      color: #ff00ff;
+      text-shadow: 0 0 25px #ff00ff, 0 0 50px #aa00aa, 4px 4px 0 #000;
+      animation: gameOverTextAnim 2.2s ease-out forwards;
+    }
+
+    @keyframes crashFlash {
+      0%   { opacity: 1; transform: scale(1); }
+      20%  { opacity: 1; }
+      100% { opacity: 0; transform: scale(1.5); }
+    }
+
+    @keyframes crashTextAnim {
+      0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.5); }
+      15%  { opacity: 1; transform: translate(-50%, -50%) scale(1.2); }
+      30%  { transform: translate(-50%, -50%) scale(1); }
+      70%  { opacity: 1; }
+      100% { opacity: 0; transform: translate(-50%, -50%) scale(1) translateY(-20px); }
+    }
+
+    @keyframes levelFlash {
+      0%   { opacity: 0; }
+      20%  { opacity: 1; }
+      80%  { opacity: 1; }
+      100% { opacity: 0; }
+    }
+
+    @keyframes levelTextAnim {
+      0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+      20%  { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+      30%  { transform: translate(-50%, -50%) scale(1); }
+      80%  { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+      100% { opacity: 0; transform: translate(-50%, -50%) scale(1.2); }
+    }
+
+    @keyframes levelSubtextAnim {
+      0%   { opacity: 0; }
+      30%  { opacity: 0; }
+      50%  { opacity: 1; }
+      80%  { opacity: 1; }
+      100% { opacity: 0; }
+    }
+
+    @keyframes gameOverFlash {
+      0%   { opacity: 0; transform: scale(1); }
+      20%  { opacity: 1; }
+      50%  { opacity: 1; transform: scale(1.1); }
+      100% { opacity: 0; transform: scale(1.3); }
+    }
+
+    @keyframes gameOverTextAnim {
+      0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
+      20%  { opacity: 1; transform: translate(-50%, -50%) scale(1.3); }
+      40%  { transform: translate(-50%, -50%) scale(1.0); }
+      70%  { opacity: 1; }
+      100% { opacity: 0; transform: translate(-50%, -50%) scale(1.2); }
+    }
+
+    /* ---------- CRT mode (toggled with C) ---------- */
+
+    #crtOverlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      display: none;
+      overflow: hidden;
+      border-radius: 10px;
+      pointer-events: none;
+      z-index: 200;
+    }
+
+    #crtOverlay.active {
+      display: block;
+    }
+
+    #crtOverlay::before,
+    #crtOverlay::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    /* scanlines */
+    #crtOverlay::before {
+      background: repeating-linear-gradient(0deg,
+          rgba(0, 0, 0, 0.15),
+          rgba(0, 0, 0, 0.15) 1px,
+          transparent 1px,
+          transparent 2px);
+    }
+
+    /* vignette */
+    #crtOverlay::after {
+      background: radial-gradient(ellipse at center,
+          transparent 0%,
+          transparent 60%,
+          rgba(0, 0, 0, 0.4) 100%);
+    }
+
+    .game-wrapper.crt-active {
+      transform: perspective(1000px) rotateX(1deg);
+      border-radius: 20px;
+      box-shadow:
+        0 0 100px rgba(100, 200, 100, 0.15),
+        inset 0 0 50px rgba(0, 0, 0, 0.3);
+    }
+
+    .game-wrapper.crt-active #glcanvas {
+      border-radius: 15px;
+    }
+
+    .game-wrapper.crt-active #gameUI {
+      border-radius: 0 0 15px 15px;
+    }
+
+    .game-wrapper.crt-active .crash-text,
+    .game-wrapper.crt-active .level-text,
+    .game-wrapper.crt-active .level-subtext {
+      animation-name: textFlicker;
+      text-shadow:
+        0 0 20px currentColor,
+        0 0 40px currentColor,
+        4px 4px 0 #000,
+        -1px 0 rgba(255, 0, 0, 0.5),
+        1px 0 rgba(0, 255, 255, 0.5);
+    }
+
+    .game-wrapper.crt-active .crash-text::before,
+    .game-wrapper.crt-active .level-text::before,
+    .game-wrapper.crt-active .level-subtext::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: repeating-linear-gradient(0deg,
+          transparent,
+          transparent 2px,
+          rgba(0, 0, 0, 0.3) 2px,
+          rgba(0, 0, 0, 0.3) 4px);
+      pointer-events: none;
+    }
+
+    @keyframes textFlicker {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.95; }
+      52% { opacity: 1; }
+      54% { opacity: 0.9; }
+      56% { opacity: 1; }
+    }
+  </style>
 </head>
 
 <body>
+  <div class="game-wrapper" id="gameWrapper">
+    <canvas id="glcanvas"></canvas>
+    <div id="crtOverlay"></div>
 
-   <div class="headerText">
-    <h1 class="headerTitle">SPACE TAXI: ANOTHER DIMENSION</h1>
-  </div>
-
-  <div class="mainContent">
-    <div class="canvasContainer">
-      <div class="game-wrapper" id="gameWrapper">
-        <canvas id="glcanvas" width="1080" height="540"></canvas>
-
-        <!-- CRT Overlay -->
-        <div id="crtOverlay"></div>
-
-        <!-- Space Taxi Game UI Overlay -->
-        <div id="gameUI">
-          <div class="ui-section">
-            <span class="ui-label">$</span>
-            <span class="ui-value" id="moneyDisplay">0.00</span>
-          </div>
-
-          <div class="ui-section">
-            <div class="lives-display" id="livesDisplay">
-              <div class="life-icon"></div>
-              <div class="life-icon"></div>
-              <div class="life-icon"></div>
-              <div class="life-icon"></div>
-              <div class="life-icon"></div>
-            </div>
-          </div>
-
-          <div class="ui-section">
-            <span class="ui-label">FARE</span>
-            <span class="ui-value" id="tripTimer">--</span>
-          </div>
-
-          <div class="ui-section fuel-gauge">
-            <span style="color: #ff6666;">E</span>
-            <div class="fuel-bar-container">
-              <div class="fuel-bar" id="fuelBar"></div>
-            </div>
-            <span style="color: #66ff66;">F</span>
-          </div>
-
-          <div class="ui-section">
-            <span class="ui-label">VEL</span>
-            <span class="ui-value" id="velocityDisplay">0</span>
-          </div>
-        </div>
-
-        <div id="crashOverlay" class="crash-overlay hidden"></div>
-        <div id="crashText" class="crash-text hidden">CRASH!</div>
-
-        <div id="gameOverOverlay" class="gameover-overlay hidden"></div>
-        <div id="gameOverText" class="gameover-text hidden">GAME OVER</div>
-
-        <div id="levelOverlay" class="level-overlay hidden"></div>
-        <div id="levelText" class="level-text hidden">LEVEL 2</div>
-        <div id="levelSubtext" class="level-subtext hidden">+1 LIFE</div>
+    <div id="gameUI">
+      <div class="ui-section">
+        <span class="ui-label">$</span>
+        <span class="ui-value" id="moneyDisplay">0.00</span>
       </div>
 
-            <div class="infoColumn">
-        <div class="infoPanel">
-          <div class="infoTitle">How to Play?</div>
-
-          <div class="infoSection">
-            <div class="infoSectionTitle">Controls</div>
-
-            <div class="keyRow">
-              <span class="keyChip">W / S</span>
-              <span class="keyDesc">Thrust forward / backwards</span>
-            </div>
-
-            <div class="keyRow">
-              <span class="keyChip">A / D</span>
-              <span class="keyDesc">Rotate left / right</span>
-            </div>
-
-            <div class="keyRow">
-              <span class="keyChip">SPACE / SHIFT</span>
-              <span class="keyDesc">Vertical thrust (lift off!)</span>
-            </div>
-
-            <div class="keyRow">
-              <span class="keyChip">R</span>
-              <span class="keyDesc">Lose one life &amp; reset to spawn</span>
-            </div>
-
-            <!-- <div class="keyRow">
-              <span class="keyChip">N</span>
-              <span class="keyDesc">Force new level</span>
-            </div> -->
-
-            <!-- <div class="keyRow">
-              <span class="keyChip">C</span>
-              <span class="keyDesc">Toggle CRT/retro look</span>
-            </div> -->
-
-            <!-- <div class="keyRow">
-              <span class="keyChip">T</span>
-              <span class="keyDesc">Cycle weather </span>
-            </div> -->
-
-            <div class="keyRow">
-              <span class="keyChip">Enter</span>
-              <span class="keyDesc">Restart after <span class="infoHighlight">GAME OVER</span></span>
-            </div>
-          </div>
-
-          <div class="infoSection">
-            <div class="infoSectionTitle">The OBJECTIVE</div>
-            <ul class="infoList">
-              <li>
-                Follow the <span class="infoHighlight">green arrow</span> to a pickup platform and
-                land softly to pick up a passenger.
-              </li>
-              <li>
-                The arrow switches to <span class="infoHighlight">yellow</span> and points to the
-                dropoff platform, land there to deliver your passenger.
-              </li>
-              <li>
-                Your <span class="infoHighlight">fare</span> counts down over time, get to your destination quick for
-                a higher payout!
-              </li>
-              <li>
-                Land on <span class="infoHighlight">blue pads</span> to refuel.
-              </li>
-              <li>
-                Crashing costs a life and resets you to spawn.
-              </li>
-              <li class="infoSubtle">
-                Every few deliveries, you advance to a new level. Good pilots can earn extra lives.
-              </li>
-            </ul>
-          </div>
-
-          <div class="buttonContainer">
-            <div class="crtHint">
-              Press <span class="keyChip">C</span> to turn the
-              full CRT/retro mode on or off.
-            </div>
-          </div>
+      <div class="ui-section">
+        <div class="lives-display">
+          <div class="life-icon"></div>
+          <div class="life-icon"></div>
+          <div class="life-icon"></div>
+          <div class="life-icon"></div>
+          <div class="life-icon"></div>
         </div>
+      </div>
+
+      <div class="ui-section">
+        <span class="ui-label">FARE</span>
+        <span class="ui-value" id="tripTimer">--</span>
+      </div>
+
+      <div class="ui-section fuel-gauge">
+        <span class="fuel-empty">E</span>
+        <div class="fuel-bar-container">
+          <div class="fuel-bar" id="fuelBar"></div>
+        </div>
+        <span class="fuel-full">F</span>
+      </div>
+
+      <div class="ui-section">
+        <span class="ui-label">VEL</span>
+        <span class="ui-value" id="velocityDisplay">0</span>
       </div>
     </div>
+
+    <div id="crashOverlay" class="crash-overlay hidden"></div>
+    <div id="crashText" class="crash-text hidden">CRASH!</div>
+
+    <div id="gameOverOverlay" class="gameover-overlay hidden"></div>
+    <div id="gameOverText" class="gameover-text hidden">GAME OVER</div>
+
+    <div id="levelOverlay" class="level-overlay hidden"></div>
+    <div id="levelText" class="level-text hidden">LEVEL 2</div>
+    <div id="levelSubtext" class="level-subtext hidden">+1 LIFE</div>
   </div>
 
-  <!-- Vertex shader -->
+  <!-- Scene shaders: Phong lighting with two directional lights, optional texture + bump map -->
   <script id="vertex-shader" type="x-shader/x-vertex">#version 300 es
 in vec3 aPosition;
 in vec3 aColor;
@@ -796,104 +403,69 @@ in vec3 aNormal;
 in vec2 aTexCoord;
 in vec3 aTangent;
 
-uniform float uTime; //time in sec
 uniform mat4 uModelViewMatrix;
-uniform mat4 uProjectionMatrix; 
+uniform mat4 uProjectionMatrix;
 uniform mat4 uModelTransformationMatrix;
-
-// uniform vec3 uLightPos1;
-// uniform vec3 uLightPos2;
 uniform vec3 uMaterialColor;
 
 out vec3 vColor;
 out vec3 vPosition;
 out vec3 vNormal;
-out vec3 vWNormal;
-
-// out vec3 vLightPos1;
-// out vec3 vLightPos2;
-
 out vec2 vTexCoord;
-
 out vec3 vTangent;
 
-void compute_TBN() {
-
-}
-
 void main() {
-  vec4 position = uModelViewMatrix * uModelTransformationMatrix * vec4(aPosition, 1.0);
-
-  mat4 mv_mat = uModelViewMatrix * uModelTransformationMatrix;
-
-  mat3 normal_matrix = transpose(inverse(mat3(mv_mat)));
-
-  //vLightPos1 = uLightPos1;
-  //vLightPos2 = uLightPos2;
-
-  //vec3 light1_view = (uModelViewMatrix * vec4(uLightPos1, 1.0)).xyz;
-  //vec3 light2_view = (uModelViewMatrix * vec4(uLightPos2, 1.0)).xyz;
-
-  //vLightPos1 = light1_view;
-  //vLightPos2 = light2_view;
+  mat4 mv = uModelViewMatrix * uModelTransformationMatrix;
+  mat3 normal_matrix = transpose(inverse(mat3(mv)));
+  vec4 position = mv * vec4(aPosition, 1.0);
 
   vColor = aColor * uMaterialColor;
   vPosition = position.xyz;
   vNormal = normalize(normal_matrix * aNormal);
 
-  vec3 vTangentp = normalize(normal_matrix * aTangent);
-
-  vTangent = normalize(vTangentp - vNormal * dot(vNormal, vTangentp));
+  vec3 tangent = normalize(normal_matrix * aTangent);
+  vTangent = normalize(tangent - vNormal * dot(vNormal, tangent));
 
   vTexCoord = aTexCoord;
-
   gl_Position = uProjectionMatrix * position;
 }
   </script>
+
   <script id="fragment-shader" type="x-shader/x-fragment">#version 300 es
 precision mediump float;
+
 in vec3 vColor;
 in vec3 vPosition;
 in vec3 vNormal;
-
-// in vec3 vLightPos1;
-// in vec3 vLightPos2;
-
 in vec2 vTexCoord;
-
 in vec3 vTangent;
 
+uniform vec3 uLightDir1;
+uniform vec3 uLightDir2;
 uniform vec3 uLightColor1;
 uniform vec3 uLightColor2;
+uniform vec3 uViewPos;
 
 uniform float uKa;
 uniform float uKd;
 uniform float uKs;
 uniform float uAlpha;
-uniform vec3 uViewPos;
-uniform sampler2D uTex;
-uniform float uBumpStrength;
-uniform vec2 uTexScale;
-
-uniform vec3 uLightDir1;
-uniform vec3 uLightDir2;
 
 uniform bool uTexOn;
 uniform bool uBumpOn;
+uniform sampler2D uTex;
+uniform vec2 uTexScale;
+uniform float uBumpStrength;
 
 out vec4 fragColor;
 
+// tangent-space normal from the texture's red channel used as a height map
 vec3 compute_bump_normal(sampler2D tex, vec2 tex_coord) {
+  float step_size = 1.0 / 1024.0;
   float h = texture(tex, tex_coord).r;
-  float change = 1.0/(1024.0);
-  float hu = texture(tex, tex_coord + vec2(change, 0.0)).r;
-  float hv = texture(tex, tex_coord + vec2(0.0, change)).r;
-
-  float du = (hu - h) * uBumpStrength;
-  float dv = (hv - h) * uBumpStrength;
-
-  vec3 bump = vec3(du, dv, 1.0);
-  return normalize(bump);
+  float hu = texture(tex, tex_coord + vec2(step_size, 0.0)).r;
+  float hv = texture(tex, tex_coord + vec2(0.0, step_size)).r;
+  return normalize(vec3((hu - h) * uBumpStrength, (hv - h) * uBumpStrength, 1.0));
 }
 
 vec3 compute_light(vec3 light_dir, vec3 light_color, vec3 normal) {
@@ -905,50 +477,41 @@ vec3 compute_light(vec3 light_dir, vec3 light_color, vec3 normal) {
   float diff = max(dot(n, L), 0.0);
   float spec = pow(max(dot(V, R), 0.0), uAlpha);
 
-  vec3 ambient = uKa * light_color;
-  vec3 diffuse = uKd * diff * light_color;
-  vec3 specular = uKs * spec * light_color;
-
-  return ambient + diffuse + specular;
+  return (uKa + uKd * diff + uKs * spec) * light_color;
 }
 
 void main() {
-
   vec3 normal = vNormal;
   vec4 tex_color = vec4(1.0);
 
   if (uTexOn) {
-    tex_color = texture(uTex, vTexCoord  * uTexScale);
+    tex_color = texture(uTex, vTexCoord * uTexScale);
     if (uBumpOn) {
-        vec3 vBitangent = normalize(cross(vNormal, vTangent));
-        mat3 TBN = mat3(vTangent, vBitangent, vNormal);
-        vec3 bumpNormal = compute_bump_normal(uTex, vTexCoord);
-        normal = normalize(TBN * bumpNormal);
+      mat3 TBN = mat3(vTangent, normalize(cross(vNormal, vTangent)), vNormal);
+      normal = normalize(TBN * compute_bump_normal(uTex, vTexCoord));
     }
   }
 
-  vec3 light1 = compute_light(uLightDir1, uLightColor1, normal);
-  vec3 light2 = compute_light(uLightDir2, uLightColor2, normal);
+  vec3 light = compute_light(uLightDir1, uLightColor1, normal)
+             + compute_light(uLightDir2, uLightColor2, normal);
 
-  vec3 total_light = vColor * tex_color.rgb * (light1 + light2);
-
-  fragColor = vec4(total_light, 1.0);
+  fragColor = vec4(vColor * tex_color.rgb * light, 1.0);
 }
   </script>
 
-  <!-- CRT vertex shader-->
-  <script id="crt-vertex-shader" type="x-shader/x-vertex">#version 300 es
-in vec2 aPosition;
-in vec2 aTexCoord;
+  <!-- Post-processing: full-screen quad shared by the retro and CRT passes -->
+  <script id="post-vertex-shader" type="x-shader/x-vertex">#version 300 es
+layout(location = 0) in vec2 aPosition;
+layout(location = 1) in vec2 aTexCoord;
 out vec2 vTexCoord;
 
 void main() {
-    vTexCoord = aTexCoord;
-    gl_Position = vec4(aPosition, 0.0, 1.0);
+  vTexCoord = aTexCoord;
+  gl_Position = vec4(aPosition, 0.0, 1.0);
 }
   </script>
 
-  <!-- CRT  frag shader -->
+  <!-- CRT pass: screen curvature, chromatic aberration, scanlines, vignette, flicker -->
   <script id="crt-fragment-shader" type="x-shader/x-fragment">#version 300 es
 precision mediump float;
 
@@ -959,56 +522,43 @@ uniform sampler2D uScreen;
 uniform float uTime;
 uniform vec2 uResolution;
 
-// creates curve around the left and right edges of the canvas
 vec2 curve(vec2 uv) {
-    uv = (uv - 0.5) * 2.0;
-    uv *= 1.1;
-    uv.x *= 1.0 + pow(abs(uv.y) / 5.0, 2.0);
-    uv.y *= 1.0 + pow(abs(uv.x) / 4.0, 2.0);
-    uv = (uv / 2.0) + 0.5;
-    return uv;
+  uv = (uv - 0.5) * 2.0;
+  uv *= 1.1;
+  uv.x *= 1.0 + pow(abs(uv.y) / 5.0, 2.0);
+  uv.y *= 1.0 + pow(abs(uv.x) / 4.0, 2.0);
+  return uv / 2.0 + 0.5;
 }
 
 void main() {
-    // get the specific pixel location of the canvas in relation to the curve on the sides
-    vec2 uv = curve(vTexCoord);
-    vec3 col;
+  vec2 uv = curve(vTexCoord);
+  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+    fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+    return;
+  }
 
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
-        return;
-    }
+  float aberration = 0.002;
+  vec3 col;
+  col.r = texture(uScreen, vec2(uv.x + aberration, uv.y)).r;
+  col.g = texture(uScreen, uv).g;
+  col.b = texture(uScreen, vec2(uv.x - aberration, uv.y)).b;
 
-    // applies chromatic aberrationto a texture and either r,g,b
-    float aberration = 0.002;
-    col.r = texture(uScreen, vec2(uv.x + aberration, uv.y)).r;
-    col.g = texture(uScreen, uv).g;
-    col.b = texture(uScreen, vec2(uv.x - aberration, uv.y)).b;
+  col -= sin(uv.y * uResolution.y * 1.5) * 0.04;
+  col -= sin(uv.x * uResolution.x * 1.5) * 0.02;
 
-    // create a scanline-like display using a sin wave
-    float scanline = sin(uv.y * uResolution.y * 1.5) * 0.04;
-    col -= scanline;
+  float vignette = uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y);
+  col *= clamp(pow(16.0 * vignette, 0.3), 0.0, 1.0);
 
-    // create a scanline-like display but vertically
-    float vline = sin(uv.x * uResolution.x * 1.5) * 0.02;
-    col -= vline;
+  col *= 0.95 + 0.05 * sin(uTime * 10.0);
+  col *= 1.2;
+  col = clamp(col, 0.0, 1.0);
+  col.g *= 1.05;
 
-    // add a vignette sort of look
-    float vignette = uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y);
-    vignette = clamp(pow(16.0 * vignette, 0.3), 0.0, 1.0);
-    col *= vignette;
-
-    // fine tuning effects
-    col *= 0.95 + 0.05 * sin(uTime * 10.0);
-    col *= 1.2;
-    col = clamp(col, 0.0, 1.0);
-    col.g *= 1.05;
-
-    fragColor = vec4(col, 1.0);
+  fragColor = vec4(col, 1.0);
 }
   </script>
 
-  <!-- Retro frag shader -->
+  <!-- Retro pass: pixelation, posterization, bloom, rain/snow -->
   <script id="retro-fragment-shader" type="x-shader/x-fragment">#version 300 es
 precision mediump float;
 
@@ -1018,163 +568,112 @@ out vec4 fragColor;
 uniform sampler2D uScreen;
 uniform vec2 uResolution;
 uniform float uTime;
-uniform float uRainIntensity;  // 0.0 = no rain, 1.0 = heavy rain
-uniform float uSnowIntensity;  // 0.0 = no snow, 1.0 = heavy snow
+uniform float uRainIntensity;
+uniform float uSnowIntensity;
 
 const float PIXEL_SIZE = 4.0;
-
-// quantization (16-bit)
 const float COLOR_LEVELS = 16.0;
-
-// Bloom params
 const float BLOOM_THRESHOLD = 0.6;
 const float BLOOM_INTENSITY = 0.3;
 
 float rand(vec2 co) {
-    return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453);
+  return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453);
 }
 
 float rain(vec2 uv, float time) {
-    float rainDrops = 0.0;
+  float drops = 0.0;
+  for (float i = 0.0; i < 3.0; i++) {
+    float speed = 2.0 + i * 0.5;
+    float density = 100.0 - i * 20.0;
 
-    // Multiple layers of rain for depth
-    for (float i = 0.0; i < 3.0; i++) {
-        float speed = 2.0 + i * 0.5;
-        float density = 100.0 - i * 20.0;
+    vec2 rainUV = uv;
+    rainUV.y += time * speed;
+    rainUV.x += sin(time * 0.5 + i) * 0.02;
 
-        vec2 rainUV = uv;
-        rainUV.y += time * speed;
-        rainUV.x += sin(time * 0.5 + i) * 0.02;
+    float column = floor(rainUV.x * density);
+    float colOffset = rand(vec2(column, i));
+    float dropY = fract(rainUV.y * (3.0 + colOffset * 2.0) + colOffset * 100.0);
+    float streak = smoothstep(0.0, 0.1, dropY) * smoothstep(0.4, 0.1, dropY);
+    float visible = step(0.7 - i * 0.1, rand(vec2(column, floor(rainUV.y * 2.0) + i)));
 
-        // Create rain columns
-        float column = floor(rainUV.x * density);
-        float randomOffset = rand(vec2(column, i));
-
-        // Rain drop position within column
-        float dropY = fract(rainUV.y * (3.0 + randomOffset * 2.0) + randomOffset * 100.0);
-
-        // Rain streak shape
-        float streak = smoothstep(0.0, 0.1, dropY) * smoothstep(0.4, 0.1, dropY);
-
-        // Random visibility per column
-        float visible = step(0.7 - i * 0.1, rand(vec2(column, floor(rainUV.y * 2.0) + i)));
-
-        rainDrops += streak * visible * (0.3 - i * 0.08);
-    }
-
-    return rainDrops;
+    drops += streak * visible * (0.3 - i * 0.08);
+  }
+  return drops;
 }
 
 float snow(vec2 uv, float time) {
-    float snowFlakes = 0.0;
+  float flakes = 0.0;
+  for (float i = 0.0; i < 4.0; i++) {
+    float speed = 0.3 + i * 0.15;
+    float size = 0.008 - i * 0.001;
 
-    // Multiple layers of snow
-    for (float i = 0.0; i < 4.0; i++) {
-        float speed = 0.3 + i * 0.15;
-        float size = 0.008 - i * 0.001;
+    vec2 snowUV = uv;
+    snowUV.y += time * speed;
+    snowUV.x += sin(time * 0.3 + snowUV.y * 2.0 + i) * 0.05;
 
-        vec2 snowUV = uv;
-        snowUV.y += time * speed;
-        snowUV.x += sin(time * 0.3 + snowUV.y * 2.0 + i) * 0.05;
+    vec2 grid = floor(snowUV * (40.0 + i * 10.0));
+    vec2 cellUV = fract(snowUV * (40.0 + i * 10.0));
+    float dist = length(cellUV - vec2(rand(grid), rand(grid + 1.0)));
+    float flake = smoothstep(size, size * 0.3, dist);
+    float visible = step(0.85 - i * 0.05, rand(grid + 2.0));
 
-        // Grid for snowflakes
-        vec2 grid = floor(snowUV * (40.0 + i * 10.0));
-        vec2 localUV = fract(snowUV * (40.0 + i * 10.0));
-
-        // Random offset within cell
-        float randX = rand(grid);
-        float randY = rand(grid + 1.0);
-
-        vec2 flakePos = vec2(randX, randY);
-        float dist = length(localUV - flakePos);
-
-        // Circular snowflake
-        float flake = smoothstep(size, size * 0.3, dist);
-
-        // Random visibility
-        float visible = step(0.85 - i * 0.05, rand(grid + 2.0));
-
-        snowFlakes += flake * visible * (0.5 - i * 0.1);
-    }
-
-    return snowFlakes;
+    flakes += flake * visible * (0.5 - i * 0.1);
+  }
+  return flakes;
 }
 
-// Given a uv coord, we pixelate it
 vec2 pixelate(vec2 uv) {
-    vec2 pixelCount = uResolution / PIXEL_SIZE;
-    return floor(uv * pixelCount) / pixelCount;
+  vec2 pixelCount = uResolution / PIXEL_SIZE;
+  return floor(uv * pixelCount) / pixelCount;
 }
 
-// use quantization num to normalize color within a certain scale
 vec3 posterize(vec3 col) {
-    return floor(col * COLOR_LEVELS) / COLOR_LEVELS;
+  return floor(col * COLOR_LEVELS) / COLOR_LEVELS;
 }
 
-// bloom function, makes surrounding pixels a bit brighter
 vec3 bloom(vec2 uv) {
-    vec2 pixelSize = PIXEL_SIZE / uResolution;
-    vec3 bloomCol = vec3(0.0);
-
-    for (int x = -2; x <= 2; x++) {
-        for (int y = -2; y <= 2; y++) {
-            vec2 offset = vec2(float(x), float(y)) * pixelSize * 2.0;
-            vec2 sampleUV = pixelate(uv + offset);
-            vec3 sampleCol = texture(uScreen, sampleUV).rgb;
-            float brightness = dot(sampleCol, vec3(0.299, 0.587, 0.114));
-            if (brightness > BLOOM_THRESHOLD) {
-                bloomCol += sampleCol * (brightness - BLOOM_THRESHOLD);
-            }
-        }
+  vec2 pixelSize = PIXEL_SIZE / uResolution;
+  vec3 sum = vec3(0.0);
+  for (int x = -2; x <= 2; x++) {
+    for (int y = -2; y <= 2; y++) {
+      vec3 sampleCol = texture(uScreen, pixelate(uv + vec2(float(x), float(y)) * pixelSize * 2.0)).rgb;
+      float brightness = dot(sampleCol, vec3(0.299, 0.587, 0.114));
+      if (brightness > BLOOM_THRESHOLD) {
+        sum += sampleCol * (brightness - BLOOM_THRESHOLD);
+      }
     }
-
-    return bloomCol / 25.0 * BLOOM_INTENSITY;
+  }
+  return sum / 25.0 * BLOOM_INTENSITY;
 }
 
-// Retro arcade color
+// boost saturation and contrast, warm the palette
 vec3 retroColors(vec3 col) {
-    float gray = dot(col, vec3(0.299, 0.587, 0.114));
-    col = mix(vec3(gray), col, 1.4);
-
-    col.r *= 1.1;
-    col.b *= 0.9;
-
-    col = (col - 0.5) * 1.2 + 0.5;
-
-    col = max(col, vec3(0.05));
-
-    return clamp(col, 0.0, 1.0);
+  float gray = dot(col, vec3(0.299, 0.587, 0.114));
+  col = mix(vec3(gray), col, 1.4);
+  col.r *= 1.1;
+  col.b *= 0.9;
+  col = (col - 0.5) * 1.2 + 0.5;
+  col = max(col, vec3(0.05));
+  return clamp(col, 0.0, 1.0);
 }
 
 void main() {
-    vec2 pixelUV = pixelate(vTexCoord);
-    vec3 col = texture(uScreen, pixelUV).rgb;
+  vec3 col = texture(uScreen, pixelate(vTexCoord)).rgb;
+  col = posterize(retroColors(col));
+  col += bloom(vTexCoord);
 
-    // apply retro colors to current color
-    col = retroColors(col);
+  if (uRainIntensity > 0.0) {
+    col += vec3(0.4, 0.45, 0.5) * rain(vTexCoord, uTime) * uRainIntensity;
+  }
+  if (uSnowIntensity > 0.0) {
+    col += vec3(0.9, 0.95, 1.0) * snow(vTexCoord, uTime) * uSnowIntensity;
+  }
 
-    col = posterize(col);
-    col += bloom(vTexCoord);
-
-    // Rain effect
-    if (uRainIntensity > 0.0) {
-        float rainEffect = rain(vTexCoord, uTime) * uRainIntensity;
-        col += vec3(0.4, 0.45, 0.5) * rainEffect;
-    }
-
-    // Snow effect
-    if (uSnowIntensity > 0.0) {
-        float snowEffect = snow(vTexCoord, uTime) * uSnowIntensity;
-        col += vec3(0.9, 0.95, 1.0) * snowEffect;
-    }
-
-    col = clamp(col, 0.0, 1.0);
-    fragColor = vec4(col, 1.0);
+  fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
   </script>
 
   <script src="src/material_data.js"></script>
-  <script src="src/shapebuffer.js"></script>
   <script src="src/shape.js"></script>
   <script src="src/primitives.js"></script>
   <script src="src/transformations.js"></script>

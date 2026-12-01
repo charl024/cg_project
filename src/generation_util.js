@@ -1,28 +1,21 @@
-// poisson disc sampling
+// Poisson-disc sampling (Bridson). In 2D mode points lie in the xz-plane with y = 0.
 function get_spaced_points(bounds, min_spacing, attempts = 30, max_points, is3D = true) {
+    const { xmin, xmax, ymin, ymax, zmin, zmax } = bounds;
+    const cell_size = min_spacing / Math.sqrt(is3D ? 3 : 2);
 
-    let xmin = bounds.xmin;
-    let xmax = bounds.xmax;
-    let ymin = bounds.ymin;
-    let ymax = bounds.ymax;
-    let zmin = bounds.zmin;
-    let zmax = bounds.zmax;
+    const W = Math.ceil((xmax - xmin) / cell_size);
+    const H = is3D ? Math.ceil((ymax - ymin) / cell_size) : 1;
+    const L = Math.ceil((zmax - zmin) / cell_size);
+    const grid = new Array(W * H * L).fill(-1);
 
-    // dimension-based cell size
-    let cell_size = min_spacing / Math.sqrt(is3D ? 3 : 2);
+    const cell_of = p => [
+        Math.floor((p.x - xmin) / cell_size),
+        is3D ? Math.floor((p.y - ymin) / cell_size) : 0,
+        Math.floor((p.z - zmin) / cell_size)
+    ];
+    const grid_index = (x, y, z) => z * W * H + y * W + x;
 
-    // grid dims
-    let W = Math.ceil((xmax - xmin) / cell_size);
-    let H = is3D ? Math.ceil((ymax - ymin) / cell_size) : 1;     // 2D → H = 1
-    let L = Math.ceil((zmax - zmin) / cell_size);
-
-    let grid = new Array(W * H * L).fill(-1);
-
-    let points = [];
-    let active = [];
-
-    // initial point
-    let initial_point = is3D
+    const first = is3D
         ? {
             x: Math.random() * (xmax - xmin) + xmin,
             y: Math.random() * (ymax - ymin) + ymin,
@@ -34,114 +27,66 @@ function get_spaced_points(bounds, min_spacing, attempts = 30, max_points, is3D 
             z: Math.random() * (zmax - zmin) + zmin
         };
 
-    points.push(initial_point);
-    active.push(0);
+    const points = [first];
+    const active = [0];
+    grid[grid_index(...cell_of(first))] = 0;
 
-    let gx = Math.floor((initial_point.x - xmin) / cell_size);
-    let gy = is3D ? Math.floor((initial_point.y - ymin) / cell_size) : 0;
-    let gz = Math.floor((initial_point.z - zmin) / cell_size);
+    const in_bounds = p =>
+        p.x >= xmin && p.x <= xmax &&
+        p.z >= zmin && p.z <= zmax &&
+        (!is3D || (p.y >= ymin && p.y <= ymax));
 
-    grid[dim_idx_conv_3t1(gx, gy, gz, W, H)] = 0;
+    const far_enough = p => {
+        const [gx, gy, gz] = cell_of(p);
+        const dy_range = is3D ? 1 : 0;
+        for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = -dy_range; dy <= dy_range; dy++) {
+                for (let dz = -1; dz <= 1; dz++) {
+                    const nx = gx + dx, ny = gy + dy, nz = gz + dz;
+                    if (nx < 0 || ny < 0 || nz < 0 || nx >= W || ny >= H || nz >= L) continue;
 
-    while (active.length !== 0) {
+                    const idx = grid[grid_index(nx, ny, nz)];
+                    if (idx === -1) continue;
 
-        if (points.length >= max_points) {
-            break;
+                    const other = points[idx];
+                    const ddx = p.x - other.x;
+                    const ddy = is3D ? p.y - other.y : 0;
+                    const ddz = p.z - other.z;
+                    if (ddx * ddx + ddy * ddy + ddz * ddz < min_spacing * min_spacing) return false;
+                }
+            }
         }
+        return true;
+    };
 
-        let rand_idx = Math.floor(Math.random() * active.length);
-        let point_index = active[rand_idx];
-        let point = points[point_index];
-
-        let found_new = false;
+    while (active.length !== 0 && points.length < max_points) {
+        const rand_idx = Math.floor(Math.random() * active.length);
+        const point = points[active[rand_idx]];
+        let found = false;
 
         for (let i = 0; i < attempts; i++) {
-
-            let q = is3D
+            const q = is3D
                 ? random_point_in_annulus_3d(point, min_spacing, 2 * min_spacing)
                 : random_point_in_annulus_2d(point, min_spacing, 2 * min_spacing);
 
-            if (!check_bounds_world_dim(q, xmin, xmax, ymin, ymax, zmin, zmax, is3D)) {
-                continue;
-            }
+            if (!in_bounds(q) || !far_enough(q)) continue;
 
-            if (is_valid_dim(q, points, grid, xmin, ymin, zmin, cell_size, W, H, L, min_spacing, is3D)) {
-
-                let idx = points.length;
-                points.push(q);
-                active.push(idx);
-
-                let qx = Math.floor((q.x - xmin) / cell_size);
-                let qy = is3D ? Math.floor((q.y - ymin) / cell_size) : 0;
-                let qz = Math.floor((q.z - zmin) / cell_size);
-
-                grid[dim_idx_conv_3t1(qx, qy, qz, W, H)] = idx;
-
-                found_new = true;
-                break;
-            }
+            active.push(points.length);
+            grid[grid_index(...cell_of(q))] = points.length;
+            points.push(q);
+            found = true;
+            break;
         }
 
-        if (!found_new) {
-            active.splice(rand_idx, 1);
-        }
+        if (!found) active.splice(rand_idx, 1);
     }
 
     return points;
 }
 
-function is_valid_dim(p, points, grid, xmin, ymin, zmin, cell_size, W, H, L, min_spacing, is3D) {
-
-    let gx = Math.floor((p.x - xmin) / cell_size);
-    let gy = is3D ? Math.floor((p.y - ymin) / cell_size) : 0;
-    let gz = Math.floor((p.z - zmin) / cell_size);
-
-    for (let dx = -1; dx <= 1; dx++) {
-        for (let dy = (is3D ? -1 : 0); dy <= (is3D ? 1 : 0); dy++) {
-            for (let dz = -1; dz <= 1; dz++) {
-
-                let nx = gx + dx;
-                let ny = gy + dy;
-                let nz = gz + dz;
-
-                if (nx < 0 || ny < 0 || nz < 0 || nx >= W || ny >= H || nz >= L)
-                    continue;
-
-                let idx = grid[dim_idx_conv_3t1(nx, ny, nz, W, H)];
-
-                if (idx !== -1) {
-
-                    let other = points[idx];
-
-                    let dxv = p.x - other.x;
-                    let dzv = p.z - other.z;
-                    let dyv = is3D ? (p.y - other.y) : 0;
-
-                    let dist_sq = dxv*dxv + dyv*dyv + dzv*dzv;
-
-                    if (dist_sq < min_spacing * min_spacing) {
-                        return false;
-                    }
-                }
-            }
-        }
-    }
-
-    return true;
-}
-
-function check_bounds_world_dim(p, xmin, xmax, ymin, ymax, zmin, zmax, is3D) {
-    if (p.x < xmin || p.x > xmax) return false;
-    if (p.z < zmin || p.z > zmax) return false;
-    if (is3D && (p.y < ymin || p.y > ymax)) return false;
-    return true;
-}
-
 function random_point_in_annulus_2d(p, r_min, r_max) {
-
-    let radius = Math.random() * (r_max - r_min) + r_min;
-    let theta = Math.random() * 2 * Math.PI;
-
+    const radius = Math.random() * (r_max - r_min) + r_min;
+    const theta = Math.random() * 2 * Math.PI;
     return {
         x: p.x + Math.cos(theta) * radius,
         y: 0,
@@ -150,55 +95,27 @@ function random_point_in_annulus_2d(p, r_min, r_max) {
 }
 
 function random_point_in_annulus_3d(p, r_min, r_max) {
-    let radius = Math.random() * (r_max - r_min) + r_min;
-
-    let theta = Math.random() * 2 * Math.PI;
-    let u = Math.random() * 2 - 1; 
-    let phi = Math.acos(u);
-
-    let dx = Math.sin(phi) * Math.cos(theta);
-    let dy = Math.sin(phi) * Math.sin(theta);
-    let dz = Math.cos(phi);
-
+    const radius = Math.random() * (r_max - r_min) + r_min;
+    const theta = Math.random() * 2 * Math.PI;
+    const phi = Math.acos(Math.random() * 2 - 1);
     return {
-        x: p.x + dx * radius,
-        y: p.y + dy * radius,
-        z: p.z + dz * radius
+        x: p.x + Math.sin(phi) * Math.cos(theta) * radius,
+        y: p.y + Math.sin(phi) * Math.sin(theta) * radius,
+        z: p.z + Math.cos(phi) * radius
     };
 }
 
-function dim_idx_conv_3t1(x, y, z, W, H) {
-    return z * W * H + y * W + x;
-}
-
-function dim_idx_conv_1t3(idx, W, H) {
-    let z = Math.floor(idx / (W * H));
-    idx -= z * W * H;
-    let y = Math.floor(idx / W);
-    let x = idx % W;
-    return {x: x, y: y, z: z};
-}
-
-// noise generation (perlin noise)
+// 2D Perlin noise
 function init_perm() {
-	const permutation = [];
-	for(let i = 0; i < 256; i++) {
-		permutation.push(i);
-	}
+    const permutation = [];
+    for (let i = 0; i < 256; i++) permutation.push(i);
 
-	for(let e = permutation.length-1; e > 0; e--) {
-		const index = Math.round(Math.random()*(e-1));
-		const temp = permutation[e];
-		
-		permutation[e] = permutation[index];
-		permutation[index] = temp;
-	}
-	
-	for(let i = 0; i < 256; i++) {
-		permutation.push(permutation[i]);
-	}
-	
-	return permutation;
+    for (let e = permutation.length - 1; e > 0; e--) {
+        const index = Math.round(Math.random() * (e - 1));
+        [permutation[e], permutation[index]] = [permutation[index], permutation[e]];
+    }
+
+    return permutation.concat(permutation);
 }
 
 const perm = init_perm();
@@ -206,54 +123,36 @@ const perm = init_perm();
 function perlin_noise(input_x, input_y) {
     const x = Math.floor(input_x) & 255;
     const y = Math.floor(input_y) & 255;
-
     const xf = input_x - Math.floor(input_x);
     const yf = input_y - Math.floor(input_y);
 
-    const top_right  = [xf - 1.0, yf - 1.0];
-    const top_left   = [xf,       yf - 1.0];
-    const bot_right  = [xf - 1.0, yf];
-    const bot_left   = [xf,       yf];
-
-    // lookup permutation-based corner values
-    let val_tr = perm[perm[x + 1] + (y + 1)];
-    let val_tl = perm[perm[x]     + (y + 1)];
-    let val_br = perm[perm[x + 1] + y];
-    let val_bl = perm[perm[x]     + y];
-
-    // dot products with their gradient vectors
-    let d_tr = dot2(top_right,  gradient2(val_tr));
-    let d_tl = dot2(top_left,   gradient2(val_tl));
-    let d_br = dot2(bot_right,  gradient2(val_br));
-    let d_bl = dot2(bot_left,   gradient2(val_bl));
+    const d_tr = dot2([xf - 1.0, yf - 1.0], gradient2(perm[perm[x + 1] + y + 1]));
+    const d_tl = dot2([xf, yf - 1.0], gradient2(perm[perm[x] + y + 1]));
+    const d_br = dot2([xf - 1.0, yf], gradient2(perm[perm[x + 1] + y]));
+    const d_bl = dot2([xf, yf], gradient2(perm[perm[x] + y]));
 
     const u = fade(xf);
     const v = fade(yf);
-
-    // bilinear interpolation of dot products
-    const lerp_bottom = lerp(u, d_bl, d_br);
-    const lerp_top    = lerp(u, d_tl, d_tr);
-
-    return lerp(v, lerp_bottom, lerp_top);
+    return lerp(v, lerp(u, d_bl, d_br), lerp(u, d_tl, d_tr));
 }
 
 function dot2(a, b) {
-    return a[0]*b[0] + a[1]*b[1];
+    return a[0] * b[0] + a[1] * b[1];
 }
 
 function fade(t) {
-    return ((6*t - 15)*t + 10)*t*t*t;
+    return ((6 * t - 15) * t + 10) * t * t * t;
 }
 
 function lerp(t, a, b) {
-    return a + t*(b - a);
+    return a + t * (b - a);
 }
 
-// returns one of 4 gradient directions based on permutation value
 function gradient2(v) {
-    const h = v & 3;
-    if (h === 0) return [ 1.0,  1.0];
-    if (h === 1) return [-1.0,  1.0];
-    if (h === 2) return [-1.0, -1.0];
-    return [ 1.0, -1.0];
+    switch (v & 3) {
+        case 0: return [1.0, 1.0];
+        case 1: return [-1.0, 1.0];
+        case 2: return [-1.0, -1.0];
+        default: return [1.0, -1.0];
+    }
 }
