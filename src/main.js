@@ -407,6 +407,7 @@ function trigger_game_over() {
     Object.assign(taxiPhysics.velocity, { x: 0, y: 0, z: 0 });
     for (const action in inputKeys) inputKeys[action] = false;
     play_overlay(["gameOverOverlay", "gameOverText", "restartHint"]);
+    pointerEl.root.classList.add("hidden");
 }
 
 function restart_game() {
@@ -752,6 +753,12 @@ function update_shadow() {
     return surface;
 }
 
+// the pad the player should fly to next (pickup, or the passenger's destination)
+function current_target() {
+    const passenger = gameState.passenger;
+    return passenger.hasPassenger ? passenger.dropoffPlatform : scene.level.currentPickupPlatform;
+}
+
 const PAD_GLOW = {
     pickup: [0.1, 0.7, 0.25],   // matches the green arrow
     dropoff: [0.8, 0.6, 0.0],   // matches the yellow arrow
@@ -761,7 +768,7 @@ let glowingPad = null;
 // Pulses the current goal pad; brighter while the taxi is right above it.
 function update_pad_glow(time, surfaceBelow) {
     const passenger = gameState.passenger;
-    const target = passenger.hasPassenger ? passenger.dropoffPlatform : scene.level.currentPickupPlatform;
+    const target = current_target();
 
     if (glowingPad && glowingPad !== target) glowingPad.emissive = undefined;
     glowingPad = target;
@@ -772,6 +779,75 @@ function update_pad_glow(time, surfaceBelow) {
     const strength = over ? 0.35 + 0.3 * pulse : 0.12 + 0.12 * pulse;
     const color = passenger.hasPassenger ? PAD_GLOW.dropoff : PAD_GLOW.pickup;
     target.emissive = color.map(c => c * strength);
+}
+
+// ---------- Target pointer ----------
+
+const POINTER_MARGIN = 40;      // px from the screen edge when pinned
+const HUD_BAR_HEIGHT = 60;      // keep the pinned arrow above the bottom HUD bar
+
+// Where to show the pointer for the current target, in canvas pixels:
+//   { mode: "onscreen", x, y, distance }      label floating above the pad
+//   { mode: "edge", x, y, angle, distance }   arrow pinned to the screen edge, angle in radians (0 = right, +y down)
+function compute_target_pointer(view) {
+    const target = current_target();
+    if (!target) return null;
+
+    const point = [target.center[0], target.center[1] + target.halfSize[1], target.center[2], 1];
+    const clip = multiplyMat4Vec(projection, multiplyMat4Vec(view, point));
+    const W = canvas.clientWidth;
+    const H = canvas.clientHeight;
+    const p = taxiPhysics.position;
+    const distance = Math.hypot(point[0] - p.x, point[1] - p.y, point[2] - p.z);
+
+    if (clip[3] > 0) {
+        const nx = clip[0] / clip[3];
+        const ny = clip[1] / clip[3];
+        const x = (nx * 0.5 + 0.5) * W;
+        const y = (0.5 - ny * 0.5) * H;
+        if (x >= 0 && x <= W && y >= 0 && y <= H - HUD_BAR_HEIGHT) {
+            return { mode: "onscreen", x, y, distance };
+        }
+    }
+
+    // Off screen or behind the camera: the clip-space x/y (not divided by w) still say which
+    // side of the view the target is on. Straight behind with no sideways offset -> point down.
+    let dx = clip[0];
+    let dy = -clip[1];
+    if (Math.hypot(dx, dy) < 1e-6) dy = 1;
+
+    // push the arrow from the centre of the usable area out to its edge, along (dx, dy)
+    const cx = W / 2;
+    const cy = (H - HUD_BAR_HEIGHT) / 2;
+    const halfW = cx - POINTER_MARGIN;
+    const halfH = cy - POINTER_MARGIN;
+    const scale = Math.min(halfW / Math.abs(dx || 1e-9), halfH / Math.abs(dy || 1e-9));
+    return { mode: "edge", x: cx + dx * scale, y: cy + dy * scale, angle: Math.atan2(dy, dx), distance };
+}
+
+const pointerEl = {
+    root: document.getElementById("targetPointer"),
+    arrow: document.querySelector("#targetPointer .pointer-arrow"),
+    label: document.querySelector("#targetPointer .pointer-label"),
+};
+
+function update_target_pointer(view) {
+    const info = gameState.inLevelTransition ? null : compute_target_pointer(view);
+    pointerEl.root.classList.toggle("hidden", !info);
+    if (!info) return;
+
+    const color = gameState.passenger.hasPassenger ? "#ffcc00" : "#33ff66";
+    show("pointerColor", color, c => pointerEl.root.style.color = c);
+    show("pointerLabel", `${Math.round(info.distance)}m`, text => pointerEl.label.textContent = text);
+
+    if (info.mode === "onscreen") {
+        // small downward chevron + distance, floating above the pad
+        pointerEl.root.style.transform = `translate(${info.x}px, ${info.y - 70}px)`;
+        pointerEl.arrow.style.transform = "rotate(90deg)";
+    } else {
+        pointerEl.root.style.transform = `translate(${info.x}px, ${info.y}px)`;
+        pointerEl.arrow.style.transform = `rotate(${info.angle}rad)`;
+    }
 }
 
 function draw_shadow() {
@@ -803,9 +879,11 @@ function draw_frame(elapsed) {
     gl.clearColor(sky[0], sky[1], sky[2], 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    set_global_uniforms(compute_view_matrix());
+    const view = compute_view_matrix();
+    set_global_uniforms(view);
     walk_draw(scene.root, uniforms);
     draw_shadow();
+    update_target_pointer(view);
 
     if (crtEnabled) {
         apply_effect(retroEffect, sceneTarget.texture, effectTarget.framebuffer, elapsed);
