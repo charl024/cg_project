@@ -35,7 +35,7 @@ gl.useProgram(program);
 // per-draw uniforms (set in Shape.draw)
 const uniforms = {
     uMTM: gl.getUniformLocation(program, "uModelTransformationMatrix"),
-    ...uniform_locations(program, ["uKa", "uKd", "uKs", "uAlpha", "uMaterialColor", "uBumpOn", "uTexOn", "uTexScale"]),
+    ...uniform_locations(program, ["uNormalMatrix", "uKa", "uKd", "uKs", "uAlpha", "uMaterialColor", "uBumpOn", "uTexOn", "uTexScale"]),
 };
 
 // per-frame uniforms
@@ -311,26 +311,35 @@ const hud = {
     lifeIcons: document.querySelectorAll(".life-icon"),
 };
 
+// last value written to each HUD field; the DOM is only touched when something changes
+const hudShown = {};
+
+function show(key, value, apply) {
+    if (hudShown[key] !== value) {
+        hudShown[key] = value;
+        apply(value);
+    }
+}
+
 function update_ui() {
     const v = taxiPhysics.velocity;
-    hud.money.textContent = gameState.money.toFixed(2);
-    hud.velocity.textContent = Math.round(Math.sqrt(v.x ** 2 + v.y ** 2 + v.z ** 2));
+    show("money", gameState.money.toFixed(2), text => hud.money.textContent = text);
+    show("velocity", Math.round(Math.sqrt(v.x ** 2 + v.y ** 2 + v.z ** 2)), speed => hud.velocity.textContent = speed);
 
-    hud.fuelBar.style.width = `${Math.max(0, (gameState.fuel / MAX_FUEL) * 100)}%`;
-    hud.fuelBar.style.background = gameState.isRefueling
+    show("fuel", Math.max(0, (gameState.fuel / MAX_FUEL) * 100).toFixed(1), pct => hud.fuelBar.style.width = `${pct}%`);
+    show("refueling", gameState.isRefueling, refueling => hud.fuelBar.style.background = refueling
         ? "linear-gradient(90deg, #00aaff, #00ffff)"
-        : "linear-gradient(90deg, #ff6600, #ffcc00)";
+        : "linear-gradient(90deg, #ff6600, #ffcc00)");
 
-    hud.lifeIcons.forEach((icon, i) => icon.classList.toggle("lost", i >= gameState.lives));
+    show("lives", gameState.lives, lives =>
+        hud.lifeIcons.forEach((icon, i) => icon.classList.toggle("lost", i >= lives)));
 
-    if (gameState.passenger.hasPassenger) {
-        const fare = gameState.passenger.currentFare;
-        hud.tripTimer.textContent = `$${fare.toFixed(2)}`;
-        hud.tripTimer.style.color = fare > 20 ? "#00ff00" : fare > 10 ? "#ffff00" : "#ff6600";
-    } else {
-        hud.tripTimer.textContent = "--";
-        hud.tripTimer.style.color = "#888";
-    }
+    const passenger = gameState.passenger;
+    const fare = passenger.hasPassenger ? passenger.currentFare.toFixed(2) : null;
+    show("fare", fare, f => {
+        hud.tripTimer.textContent = f === null ? "--" : `$${f}`;
+        hud.tripTimer.style.color = f === null ? "#888" : f > 20 ? "#00ff00" : f > 10 ? "#ffff00" : "#ff6600";
+    });
 }
 
 // show the given overlay elements, restarting their CSS animations
@@ -475,6 +484,8 @@ const inputKeys = {
     backward: false,
     left: false,
     right: false,
+    strafeLeft: false,
+    strafeRight: false,
     thrust: false,
 };
 
@@ -483,6 +494,8 @@ const KEY_ACTIONS = {
     ArrowDown: "backward", s: "backward", S: "backward",
     ArrowLeft: "left", a: "left", A: "left",
     ArrowRight: "right", d: "right", D: "right",
+    q: "strafeLeft", Q: "strafeLeft",
+    e: "strafeRight", E: "strafeRight",
     " ": "thrust", Shift: "thrust",
 };
 
@@ -530,7 +543,9 @@ const CONTACT_EPS = 0.05;    // overlapping a surface's top by less than this is
 function consume_fuel(dt) {
     let fuelUsed = 0;
     if (inputKeys.thrust) fuelUsed += FUEL_PER_SECOND.thrust * dt;
-    if (inputKeys.forward || inputKeys.backward) fuelUsed += FUEL_PER_SECOND.horizontal * dt;
+    if (inputKeys.forward || inputKeys.backward || inputKeys.strafeLeft || inputKeys.strafeRight) {
+        fuelUsed += FUEL_PER_SECOND.horizontal * dt;
+    }
     gameState.fuel = Math.max(0, gameState.fuel - fuelUsed);
 }
 
@@ -586,15 +601,20 @@ function update_taxi(dt) {
         if (wall_hits().length > 0) taxiPhysics.heading = oldHeading;
     }
 
+    // forward = (sin h, cos h); right (as seen from the chase camera) = (-cos h, sin h)
     const forwardX = Math.sin(taxiPhysics.heading);
     const forwardZ = Math.cos(taxiPhysics.heading);
     const moveInput = (inputKeys.forward ? 1 : 0) - (inputKeys.backward ? 1 : 0);
+    const strafeInput = (inputKeys.strafeRight ? 1 : 0) - (inputKeys.strafeLeft ? 1 : 0);
 
     let accelX = 0;
     let accelZ = 0;
-    if (moveInput !== 0 && hasFuel) {
-        accelX = forwardX * moveInput * taxiPhysics.moveAccel;
-        accelZ = forwardZ * moveInput * taxiPhysics.moveAccel;
+    if ((moveInput !== 0 || strafeInput !== 0) && hasFuel) {
+        let dirX = forwardX * moveInput - forwardZ * strafeInput;
+        let dirZ = forwardZ * moveInput + forwardX * strafeInput;
+        const len = Math.hypot(dirX, dirZ);  // diagonal moves aren't faster
+        accelX = (dirX / len) * taxiPhysics.moveAccel;
+        accelZ = (dirZ / len) * taxiPhysics.moveAccel;
     }
     const accelY = (inputKeys.thrust && hasFuel)
         ? taxiPhysics.thrustPower - taxiPhysics.gravity
@@ -604,7 +624,8 @@ function update_taxi(dt) {
     velocity.y += accelY * dt;
     velocity.z += accelZ * dt;
 
-    const drag = taxiPhysics.onGround ? taxiPhysics.groundDrag : taxiPhysics.airDrag;
+    // drag constants are tuned per 1/60 s; scale them to the step length
+    const drag = Math.pow(taxiPhysics.onGround ? taxiPhysics.groundDrag : taxiPhysics.airDrag, dt * 60);
     velocity.x *= drag;
     velocity.z *= drag;
 
@@ -683,14 +704,20 @@ function update_taxi(dt) {
 
     set_flame(scene.taxi.thrustFlame1, inputKeys.forward && hasFuel, [0.3, 0.3, 0.5]);
     set_flame(scene.taxi.thrustFlame2, inputKeys.forward && hasFuel, [0.3, 0.3, 0.5]);
-    set_flame(scene.taxi.leftFlame, inputKeys.left && hasFuel, [0.3, 0.4, 1.0]);
-    set_flame(scene.taxi.rightFlame, inputKeys.right && hasFuel, [0.3, 0.4, 1.0]);
+    // side jets: leftFlame sits on the taxi's right side, rightFlame on its left side
+    set_flame(scene.taxi.leftFlame, (inputKeys.left || inputKeys.strafeLeft) && hasFuel, [0.3, 0.4, 1.0]);
+    set_flame(scene.taxi.rightFlame, (inputKeys.right || inputKeys.strafeRight) && hasFuel, [0.3, 0.4, 1.0]);
 }
 
 // ---------- Main loop ----------
 
+// Physics runs in fixed steps so the taxi behaves the same at any frame rate.
+const FIXED_DT = 1 / 120;
+const MAX_FRAME_TIME = 0.25;  // after a long stall, drop the backlog instead of simulating it all
+
 let lastTime = performance.now();
 let startTime = performance.now();
+let physicsBacklog = 0;
 
 function draw_frame(elapsed) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, crtEnabled ? sceneTarget.framebuffer : null);
@@ -710,13 +737,31 @@ function draw_frame(elapsed) {
     }
 }
 
+function step_physics(frameTime) {
+    physicsBacklog += frameTime;
+    while (physicsBacklog >= FIXED_DT) {
+        physicsBacklog -= FIXED_DT;
+        const lives = gameState.lives;
+        update_taxi(FIXED_DT);
+
+        if (!gameState.isGameOver && taxiPhysics.position.y < scene.level.deathY) {
+            lose_life(true);
+        }
+        // after a respawn, game over or level change, start fresh next frame
+        if (gameState.lives !== lives || gameState.isGameOver || gameState.inLevelTransition) {
+            physicsBacklog = 0;
+            break;
+        }
+    }
+}
+
 function render(now) {
-    let dt = (now - lastTime) / 1000.0;
-    if (dt > 0.05) dt = 0.016;
+    const frameTime = Math.min(Math.max((now - lastTime) / 1000.0, 0), MAX_FRAME_TIME);
     const elapsed = (now - startTime) / 1000.0;
     lastTime = now;
 
     if (gameState.isGameOver) {
+        physicsBacklog = 0;
         update_ui();
         requestAnimationFrame(render);
         return;
@@ -727,29 +772,24 @@ function render(now) {
     if (!gameState.inLevelTransition) {
         const passenger = gameState.passenger;
         if (passenger.hasPassenger) {
-            passenger.currentFare = Math.max(0, passenger.currentFare - FARE_DECAY_PER_SECOND * dt);
+            passenger.currentFare = Math.max(0, passenger.currentFare - FARE_DECAY_PER_SECOND * frameTime);
         }
-
-        update_taxi(dt);
-
-        if (!gameState.isGameOver && taxiPhysics.position.y < scene.level.deathY) {
-            lose_life(true);
-        }
+        step_physics(frameTime);
     }
 
-    update_camera(dt);
-    scene_builder.update_lights();
+    update_camera(frameTime);
+    scene_builder.update_lights(frameTime);
     update_ui();
 
-    walk_update(scene.root, mat4Identity());
+    // only the taxi and the goal arrow move; everything else keeps the transform computed at load
+    walk_update(scene.taxi, scene.root.world);
+    if (scene.level.goalArrow) walk_update(scene.level.goalArrow, scene.root.world);
     draw_frame(elapsed);
 
     requestAnimationFrame(render);
 }
 
+// Start right away: textures stream in while the game runs (see create_texture placeholders).
 set_crt(true);
-
-window.onload = () => {
-    generate_new_level();
-    requestAnimationFrame(render);
-};
+generate_new_level();
+requestAnimationFrame(render);

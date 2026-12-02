@@ -94,3 +94,21 @@ function norm(v) {
 function dot(a, b) {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
+
+function cross(a, b) {
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+// Inverse-transpose of the upper 3x3 of a 4x4 (column-major mat3), for transforming normals.
+// Uses (A^-1)^T = [c1 x c2, c2 x c0, c0 x c1] / det(A) for A with columns c0, c1, c2.
+function normal_matrix(m) {
+    const c0 = [m[0], m[1], m[2]];
+    const c1 = [m[4], m[5], m[6]];
+    const c2 = [m[8], m[9], m[10]];
+    const n0 = cross(c1, c2);
+    const det = dot(c0, n0);
+    if (Math.abs(det) < 1e-12) return new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+    const n1 = cross(c2, c0);
+    const n2 = cross(c0, c1);
+    return new Float32Array([...n0, ...n1, ...n2].map(v => v / det));
+}

@@ -437,6 +437,7 @@ in vec3 aTangent;
 uniform mat4 uModelViewMatrix;
 uniform mat4 uProjectionMatrix;
 uniform mat4 uModelTransformationMatrix;
+uniform mat3 uNormalMatrix;   // inverse-transpose of the model matrix, computed on the CPU
 uniform vec3 uMaterialColor;
 
 out vec3 vColor;
@@ -447,14 +448,14 @@ out vec3 vTangent;
 
 void main() {
   mat4 mv = uModelViewMatrix * uModelTransformationMatrix;
-  mat3 normal_matrix = transpose(inverse(mat3(mv)));
   vec4 position = mv * vec4(aPosition, 1.0);
+  mat3 view_rotation = mat3(uModelViewMatrix);
 
   vColor = aColor * uMaterialColor;
   vPosition = position.xyz;
-  vNormal = normalize(normal_matrix * aNormal);
+  vNormal = normalize(view_rotation * (uNormalMatrix * aNormal));
 
-  vec3 tangent = normalize(normal_matrix * aTangent);
+  vec3 tangent = normalize(mat3(mv) * aTangent);
   vTangent = normalize(tangent - vNormal * dot(vNormal, tangent));
 
   vTexCoord = aTexCoord;

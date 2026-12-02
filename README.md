@@ -11,6 +11,7 @@ Create a 3D version of the classic Commodore 64 game **Space Taxi**. The game wi
 - **S / Arrow Down**: Move backward
 - **A / Arrow Left**: Rotate taxi left
 - **D / Arrow Right**: Rotate taxi right
+- **Q / E**: Strafe left / right
 - **Space / Shift**: Vertical thrust (fly upward)
 
 **Game Controls:**

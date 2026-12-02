@@ -18,6 +18,7 @@ function create_model_node({
         local,
         dynamic: mat4Scale(mat4Identity(), scale),
         world: mat4Identity(),
+        normalMatrix: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
         wtransform_cb: null,
         children: [],
         shape,
@@ -41,6 +42,7 @@ function walk_update(node, parent_world) {
         node.dynamic = node.wtransform_cb(node.dynamic);
     }
     node.world = multiplyMat4(multiplyMat4(parent_world, node.local), node.dynamic);
+    if (node.shape) node.normalMatrix = normal_matrix(node.world);
     update_world_obb(node);
 
     for (const child of node.children) {
@@ -50,7 +52,7 @@ function walk_update(node, parent_world) {
 
 function walk_draw(node, uniforms) {
     if (node.shape) {
-        node.shape.draw(uniforms, node.material, node.texture, node.world);
+        node.shape.draw(uniforms, node.material, node.texture, node.world, node.normalMatrix);
     }
     for (const child of node.children) {
         walk_draw(child, uniforms);

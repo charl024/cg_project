@@ -1,15 +1,15 @@
 function create_scene(gl, program) {
     const textures = {
-        grass: create_texture(gl, "src/textures/grass_tex.png"),
-        red_brick: create_texture(gl, "src/textures/red_brick_tex.png"),
+        grass: create_texture(gl, "src/textures/grass_tex.jpg"),
+        red_brick: create_texture(gl, "src/textures/red_brick_tex.jpg"),
         snow: create_texture(gl, "src/textures/snow_tex.jpg"),
         lava: create_texture(gl, "src/textures/lava_tex_animated.webm"),
     };
 
     const shapes = {
         cube: make_shape(gl, program, cube_data),
-        cone: make_shape(gl, program, () => cone_data(30, 30, 1, 1)),
-        cylinder: make_shape(gl, program, () => cylinder_data(30, 30, 1, 1)),
+        cone: make_shape(gl, program, () => cone_data(30, 1, 1, 1)),
+        cylinder: make_shape(gl, program, () => cylinder_data(30, 1, 1, 1)),
     };
 
     const WEATHER_TYPES = {
@@ -39,6 +39,8 @@ function create_scene(gl, program) {
             spawn_position: null,
             platforms: [],
             colliders: [],
+            terrainColliders: [],
+            gpuShapes: [],       // per-level shapes to free when the level is replaced
             goalArrow: null,
             currentPickupPlatform: null,
             currentDropoffPlatform: null,
@@ -67,6 +69,7 @@ function create_scene(gl, program) {
         const node = create_model_node({ position, rotation, scale, shape: shapes.cube, material, texture });
         node.center = position;
         node.halfSize = scale;
+        node.collidable = true;
         return node;
     }
 
@@ -216,18 +219,32 @@ function create_scene(gl, program) {
         return base;
     }
 
+    // The terrain is drawn as one merged mesh; each column keeps an invisible box for collisions.
     function generate_perlin_terrain(base, t, material, texture) {
+        const columns = [];
         for (let z = 0; z < t.grid_length; z++) {
             for (let x = 0; x < t.grid_width; x++) {
                 const h = sample_terrain_height(t, x, z);
-                const px = -BASE_WIDTH + x * t.cell_width + t.cell_width / 2;
-                const pz = -BASE_LENGTH + z * t.cell_length + t.cell_length / 2;
-
+                const center = [
+                    -BASE_WIDTH + x * t.cell_width + t.cell_width / 2,
+                    hill_center_y(h),
+                    -BASE_LENGTH + z * t.cell_length + t.cell_length / 2
+                ];
                 // half-size is half a cell so neighbouring columns tile without overlapping
-                const hillMaterial = with_texture_scale(material, [t.cell_width / 8.0, (h + 1) / 8.0]);
-                add_children(base, box([px, hill_center_y(h), pz], [t.cell_width / 2, h + 1, t.cell_length / 2], hillMaterial, texture));
+                const halfSize = [t.cell_width / 2, h + 1, t.cell_length / 2];
+                columns.push({ center, halfSize, textureScale: [t.cell_width / 8.0, (h + 1) / 8.0] });
+
+                const collider = create_model_node({ position: center, scale: halfSize });
+                collider.center = center;
+                collider.halfSize = halfSize;
+                walk_update(collider, mat4Identity());
+                state.level.terrainColliders.push(collider);
             }
         }
+
+        const mesh = make_shape(gl, program, () => merged_box_geometry(columns));
+        state.level.gpuShapes.push(mesh);
+        add_children(base, create_model_node({ shape: mesh, material, texture }));
     }
 
     function select_taxi_spawn_position(t) {
@@ -408,6 +425,7 @@ function create_scene(gl, program) {
             material: goal_arrow_green_material,
         });
         tail.isGoalArrow = true;
+        tail.collidable = false;
         head.isGoalArrow = true;
 
         // bob and spin
@@ -473,12 +491,13 @@ function create_scene(gl, program) {
 
     // weather & lights
 
-    function update_lights() {
+    function update_lights(dt = 0) {
         const weather = state.weather.config;
         state.lights.color1 = [...weather.light1];
         state.lights.color2 = [...weather.light2];
 
-        if (state.weather.current === "storm" && Math.random() < 0.02) {
+        // lightning: about 1.2 flashes per second regardless of frame rate
+        if (state.weather.current === "storm" && Math.random() < 1 - Math.pow(0.98, dt * 60)) {
             state.lights.color1 = [1.0, 1.0, 1.2];
             state.lights.color2 = [0.8, 0.8, 1.0];
         }
@@ -492,11 +511,15 @@ function create_scene(gl, program) {
     }
 
     function regenerate_level() {
+        for (const shape of state.level.gpuShapes) shape.dispose();
         state.level = empty_level();
         set_random_weather();
 
         const base = generate_level();
-        state.level.colliders = collect_nodes(base).filter(n => n.shape && !n.isGoalArrow);
+        state.level.colliders = [
+            ...state.level.terrainColliders,
+            ...collect_nodes(base).filter(n => n.collidable)
+        ];
 
         state.taxi = build_taxi(state.level.spawn_position);
         add_children(base, state.taxi);
