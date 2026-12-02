@@ -43,7 +43,7 @@ class Shape {
 
         if (has_texture) {
             if (texture_info.isVideo) update_video_texture(gl, texture_info);
-            if (m.textureScale) gl.uniform2fv(uniforms.uTexScale, m.textureScale);
+            gl.uniform2fv(uniforms.uTexScale, m.textureScale ?? [1.0, 1.0]);
             gl.activeTexture(gl.TEXTURE0);
             gl.bindTexture(gl.TEXTURE_2D, texture_info.texture);
         }

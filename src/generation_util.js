@@ -105,20 +105,25 @@ function random_point_in_annulus_3d(p, r_min, r_max) {
     };
 }
 
-// 2D Perlin noise
-function init_perm() {
+// 2D Perlin noise; call reseed_perlin() for a new noise field.
+function shuffled_permutation() {
     const permutation = [];
     for (let i = 0; i < 256; i++) permutation.push(i);
 
+    // Fisher-Yates
     for (let e = permutation.length - 1; e > 0; e--) {
-        const index = Math.round(Math.random() * (e - 1));
+        const index = Math.floor(Math.random() * (e + 1));
         [permutation[e], permutation[index]] = [permutation[index], permutation[e]];
     }
 
     return permutation.concat(permutation);
 }
 
-const perm = init_perm();
+let perm = shuffled_permutation();
+
+function reseed_perlin() {
+    perm = shuffled_permutation();
+}
 
 function perlin_noise(input_x, input_y) {
     const x = Math.floor(input_x) & 255;

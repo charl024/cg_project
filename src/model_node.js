@@ -85,18 +85,18 @@ function collect_nodes(node, out = []) {
     return out;
 }
 
-function is_child_of(node, parent) {
-    return parent.children.some(child => child === node || is_child_of(node, child));
-}
-
-// Returns the shaped nodes (other than the taxi and goal arrow) the taxi currently overlaps.
-function check_taxi_collisions(taxi, root) {
+// Returns the colliders the taxi currently overlaps. A bounding-sphere test skips far-away nodes.
+function check_taxi_collisions(taxi, colliders) {
+    const t = taxi.world_bounding;
+    const taxiRadius = vec3Magnitude(t.halfsize);
     const collisions = [];
-    for (const node of collect_nodes(root)) {
-        if (node === taxi || node.isGoalArrow || !node.shape || is_child_of(node, taxi)) continue;
+
+    for (const node of colliders) {
+        const { center, halfsize } = node.world_bounding;
+        const dist = vec3Magnitude([center[0] - t.center[0], center[1] - t.center[1], center[2] - t.center[2]]);
+        if (dist > taxiRadius + vec3Magnitude(halfsize)) continue;
         if (!oriented_bounding_box_intersection(taxi, node)) continue;
 
-        const { center, halfsize } = node.world_bounding;
         collisions.push({
             node,
             center,

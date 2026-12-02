@@ -42,7 +42,7 @@ const uniforms = {
 const global_uniforms = {
     uMVM: gl.getUniformLocation(program, "uModelViewMatrix"),
     uPM: gl.getUniformLocation(program, "uProjectionMatrix"),
-    ...uniform_locations(program, ["uLightDir1", "uLightDir2", "uLightColor1", "uLightColor2", "uViewPos", "uBumpStrength", "uTex"]),
+    ...uniform_locations(program, ["uLightDir1", "uLightDir2", "uLightColor1", "uLightColor2", "uViewPos", "uBumpStrength", "uTex", "uFogColor", "uFogDensity"]),
 };
 gl.uniform1i(global_uniforms.uTex, 0);
 
@@ -227,17 +227,29 @@ function compute_view_matrix() {
 }
 
 function set_global_uniforms(view) {
+    // lighting is computed in view space, so light directions are rotated by the view matrix
+    const to_view = dir => multiplyMat4Vec(view, [...dir, 0]).slice(0, 3);
+    const sky = scene_builder.get_weather_sky_color();
+
     gl.uniformMatrix4fv(global_uniforms.uPM, false, projection);
     gl.uniformMatrix4fv(global_uniforms.uMVM, false, view);
-    gl.uniform3fv(global_uniforms.uLightDir1, scene.lights.dir1);
-    gl.uniform3fv(global_uniforms.uLightDir2, scene.lights.dir2);
+    gl.uniform3fv(global_uniforms.uLightDir1, to_view(scene.lights.dir1));
+    gl.uniform3fv(global_uniforms.uLightDir2, to_view(scene.lights.dir2));
     gl.uniform3fv(global_uniforms.uLightColor1, scene.lights.color1);
     gl.uniform3fv(global_uniforms.uLightColor2, scene.lights.color2);
     gl.uniform3fv(global_uniforms.uViewPos, scene.viewDirection);
     gl.uniform1f(global_uniforms.uBumpStrength, scene.bumpStrength);
+    gl.uniform3fv(global_uniforms.uFogColor, sky);
+    gl.uniform1f(global_uniforms.uFogDensity, scene_builder.get_fog_density());
 }
 
 // ---------- Game state ----------
+
+const MAX_LIVES = 5;
+const MAX_FUEL = 100.0;
+const FUEL_PER_SECOND = { thrust: 4.0, horizontal: 2.0, refuel: 33.0 };
+const FARE_DECAY_PER_SECOND = 1.0;
+const LEVEL_TRANSITION_MS = 1500;
 
 const taxiPhysics = {
     position: { x: 0, y: 0, z: 0 },
@@ -254,28 +266,27 @@ const taxiPhysics = {
     groundDrag: 0.9,
 };
 
-const gameState = {
-    lives: 5,
-    fuel: 100.0,
-    maxFuel: 100.0,
-    money: 0.0,
-    fuelConsumptionRate: 4.0,  // per second of vertical thrust
-    horizontalFuelRate: 2.0,   // per second of forward/backward thrust
-    refuelRate: 33.0,          // per second on a refuel pad
-    isRefueling: false,
-    isGameOver: false,
+function new_game_state() {
+    return {
+        lives: MAX_LIVES,
+        fuel: MAX_FUEL,
+        money: 0.0,
+        isRefueling: false,
+        isGameOver: false,
+        inLevelTransition: false,
+        passenger: {
+            hasPassenger: false,
+            dropoffPlatform: null,
+            currentFare: 0,
+        },
+        deliverCount: 0,
+        deliverThreshold: 2,
+        currentLevel: 1,
+    };
+}
 
-    passenger: {
-        hasPassenger: false,
-        dropoffPlatform: null,
-        currentFare: 0,
-        fareDecayRate: 1.0,    // dollars per second
-    },
-
-    deliverCount: 0,
-    deliverThreshold: 2,
-    currentLevel: 1,
-};
+let gameState = new_game_state();
+let levelTransitionTimer = null;
 
 // a landing gets the first grade whose minimum impact speed it reaches
 const LANDING_GRADES = {
@@ -305,7 +316,7 @@ function update_ui() {
     hud.money.textContent = gameState.money.toFixed(2);
     hud.velocity.textContent = Math.round(Math.sqrt(v.x ** 2 + v.y ** 2 + v.z ** 2));
 
-    hud.fuelBar.style.width = `${Math.max(0, (gameState.fuel / gameState.maxFuel) * 100)}%`;
+    hud.fuelBar.style.width = `${Math.max(0, (gameState.fuel / MAX_FUEL) * 100)}%`;
     hud.fuelBar.style.background = gameState.isRefueling
         ? "linear-gradient(90deg, #00aaff, #00ffff)"
         : "linear-gradient(90deg, #ff6600, #ffcc00)";
@@ -347,6 +358,8 @@ function place_taxi_at_spawn() {
     Object.assign(taxiPhysics.position, { x: spawn.x, y: spawn.y, z: spawn.z });
     Object.assign(taxiPhysics.velocity, { x: 0, y: 0, z: 0 });
     taxiPhysics.heading = 0;
+    taxiPhysics.onGround = false;
+    place_taxi(spawn.x, spawn.y, spawn.z);
 }
 
 function clear_passenger() {
@@ -355,99 +368,81 @@ function clear_passenger() {
     gameState.passenger.currentFare = 0;
 }
 
-function handle_crash() {
+// Crashes, falls and the R key all cost a life, respawn the taxi and lose any passenger.
+function lose_life(crashed) {
     gameState.lives--;
-    play_overlay(["crashOverlay", "crashText"], 1200);
+    if (crashed) play_overlay(["crashOverlay", "crashText"], 1200);
 
-    if (gameState.lives > 0) {
-        place_taxi_at_spawn();
-        gameState.fuel = gameState.maxFuel;
+    if (gameState.lives <= 0) {
+        trigger_game_over();
+        return;
+    }
+
+    gameState.fuel = MAX_FUEL;
+    if (gameState.passenger.hasPassenger) {
         clear_passenger();
         scene_builder.setup_next_passenger();
-    } else {
-        trigger_game_over();
     }
+    place_taxi_at_spawn();
 }
 
 function trigger_game_over() {
     gameState.isGameOver = true;
     Object.assign(taxiPhysics.velocity, { x: 0, y: 0, z: 0 });
     for (const action in inputKeys) inputKeys[action] = false;
-    play_overlay(["gameOverOverlay", "gameOverText"]);
+    play_overlay(["gameOverOverlay", "gameOverText", "restartHint"]);
 }
 
 function restart_game() {
-    gameState.isGameOver = false;
-    gameState.lives = 5;
-    gameState.money = 0;
-    gameState.fuel = gameState.maxFuel;
-
-    place_taxi_at_spawn();
-    taxiPhysics.onGround = false;
+    gameState = new_game_state();
     startTime = performance.now();
-
-    hide_overlay(["gameOverOverlay", "gameOverText"]);
+    hide_overlay(["gameOverOverlay", "gameOverText", "restartHint"]);
+    generate_new_level();
 }
 
-// R: respawn at the cost of a life
-function reset_taxi() {
-    if (gameState.lives <= 0) return;
-
-    gameState.lives--;
-    if (gameState.lives <= 0) {
-        trigger_game_over();
-        return;
-    }
-
-    place_taxi_at_spawn();
-    gameState.fuel = gameState.maxFuel;
-}
-
-function handle_landing(grade, platform) {
-    if (grade === LANDING_GRADES.crash) {
-        handle_crash();
-        return;
-    }
+// pick up or drop off when the taxi is on a goal platform
+function serve_platform(platform, grade) {
     if (!platform) return;
 
     const passenger = gameState.passenger;
-    if (platform.isPickupPlatform && !passenger.hasPassenger) {
+    if (!passenger.hasPassenger && platform.isPickupPlatform) {
         pickup_passenger(platform);
-    } else if (platform.isDropoffPlatform && passenger.hasPassenger && platform === passenger.dropoffPlatform) {
+    } else if (passenger.hasPassenger && platform === passenger.dropoffPlatform) {
         deliver_passenger(grade);
     }
 }
 
 function pickup_passenger(platform) {
+    const dropoff = scene_builder.assign_dropoff(platform);
+    if (!dropoff) return;
+
     const passenger = gameState.passenger;
     passenger.hasPassenger = true;
     passenger.currentFare = 20 + Math.random() * 10;
-    passenger.dropoffPlatform = scene_builder.get_random_dropoff_platform(platform);
-
-    if (passenger.dropoffPlatform) {
-        scene_builder.set_goal_arrow_target(passenger.dropoffPlatform);
-    }
+    passenger.dropoffPlatform = dropoff;
 }
 
 function deliver_passenger(grade) {
     gameState.money += gameState.passenger.currentFare * grade.multiplier;
-
     gameState.deliverCount++;
+    clear_passenger();
+
     if (gameState.deliverCount >= gameState.deliverThreshold) {
         go_to_next_level();
+    } else {
+        scene_builder.setup_next_passenger();
     }
-
-    clear_passenger();
-    scene_builder.setup_next_passenger();
 }
 
 function generate_new_level() {
+    clearTimeout(levelTransitionTimer);
+    levelTransitionTimer = null;
+    gameState.inLevelTransition = false;
+
     scene_builder.regenerate_level();
     clear_passenger();
-
+    gameState.fuel = MAX_FUEL;
     place_taxi_at_spawn();
-    taxiPhysics.onGround = false;
-    gameState.fuel = gameState.maxFuel;
     update_camera(0);
 }
 
@@ -458,7 +453,7 @@ function go_to_next_level() {
         gameState.deliverThreshold += 1;
     }
 
-    const bonusLife = gameState.lives < 5 && gameState.currentLevel % 5 === 0;
+    const bonusLife = gameState.lives < MAX_LIVES && gameState.currentLevel % 5 === 0;
     if (bonusLife) gameState.lives++;
 
     gameState.currentLevel++;
@@ -467,8 +462,10 @@ function go_to_next_level() {
     document.getElementById("levelSubtext").textContent = bonusLife ? "+1 LIFE" : "FUEL RESTORED";
     play_overlay(["levelOverlay", "levelText", "levelSubtext"], 2000);
 
+    // the taxi is frozen until the next level loads
     Object.assign(taxiPhysics.velocity, { x: 0, y: 0, z: 0 });
-    setTimeout(generate_new_level, 1500);
+    gameState.inLevelTransition = true;
+    levelTransitionTimer = setTimeout(generate_new_level, LEVEL_TRANSITION_MS);
 }
 
 // ---------- Input ----------
@@ -498,10 +495,10 @@ document.addEventListener("keydown", (e) => {
 
     switch (e.key) {
         case "r": case "R":
-            reset_taxi();
+            if (!gameState.isGameOver && !gameState.inLevelTransition) lose_life(false);
             break;
         case "n": case "N":
-            generate_new_level();
+            if (!gameState.isGameOver) generate_new_level();
             break;
         case "c": case "C":
             set_crt(!crtEnabled);
@@ -520,14 +517,20 @@ document.addEventListener("keyup", (e) => {
     if (action) inputKeys[action] = false;
 });
 
+// keys released while the window is unfocused never send keyup
+addEventListener("blur", () => {
+    for (const action in inputKeys) inputKeys[action] = false;
+});
+
 // ---------- Physics ----------
 
-function consume_fuel(dt) {
-    if (gameState.fuel <= 0) return;
+const LAND_TOLERANCE = 0.4;  // the taxi lands on a surface if it was no more than this below its top last step
+const CONTACT_EPS = 0.05;    // overlapping a surface's top by less than this is resting contact, not a wall
 
+function consume_fuel(dt) {
     let fuelUsed = 0;
-    if (inputKeys.thrust) fuelUsed += gameState.fuelConsumptionRate * dt;
-    if (inputKeys.forward || inputKeys.backward) fuelUsed += gameState.horizontalFuelRate * dt;
+    if (inputKeys.thrust) fuelUsed += FUEL_PER_SECOND.thrust * dt;
+    if (inputKeys.forward || inputKeys.backward) fuelUsed += FUEL_PER_SECOND.horizontal * dt;
     gameState.fuel = Math.max(0, gameState.fuel - fuelUsed);
 }
 
@@ -537,9 +540,24 @@ function set_taxi_transform(x, y, z) {
     scene.taxi.local = multiplyMat4(translation, rotation);
 }
 
+// move the taxi and refresh its world transform / bounding box (only the taxi moves)
 function place_taxi(x, y, z) {
     set_taxi_transform(x, y, z);
-    walk_update(scene.root, mat4Identity());
+    walk_update(scene.taxi, scene.root.world);
+}
+
+function taxi_bottom() {
+    const b = scene.taxi.world_bounding;
+    return b.center[1] - b.halfsize[1];
+}
+
+function taxi_hits() {
+    return check_taxi_collisions(scene.taxi, scene.level.colliders);
+}
+
+// hits that rise above the bottom of the taxi, i.e. not just the surface it rests on
+function wall_hits(bottom = taxi_bottom()) {
+    return taxi_hits().filter(hit => hit.max[1] - bottom > CONTACT_EPS);
 }
 
 function set_flame(node, on, scale) {
@@ -549,7 +567,6 @@ function set_flame(node, on, scale) {
 // Moves the taxi one axis at a time (y, then x, then z), resolving collisions after each step.
 function update_taxi(dt) {
     const { position, velocity } = taxiPhysics;
-    const passenger = gameState.passenger;
 
     consume_fuel(dt);
     const hasFuel = gameState.fuel > 0;
@@ -558,10 +575,16 @@ function update_taxi(dt) {
     const currentY = position.y;
     const currentZ = position.z;
 
+    // turning; undone if it would swing the taxi into something
+    const oldHeading = taxiPhysics.heading;
     if (inputKeys.left) taxiPhysics.heading += taxiPhysics.turnSpeed * dt;
     if (inputKeys.right) taxiPhysics.heading -= taxiPhysics.turnSpeed * dt;
     while (taxiPhysics.heading > Math.PI) taxiPhysics.heading -= 2 * Math.PI;
     while (taxiPhysics.heading < -Math.PI) taxiPhysics.heading += 2 * Math.PI;
+    if (taxiPhysics.heading !== oldHeading) {
+        place_taxi(currentX, currentY, currentZ);
+        if (wall_hits().length > 0) taxiPhysics.heading = oldHeading;
+    }
 
     const forwardX = Math.sin(taxiPhysics.heading);
     const forwardZ = Math.cos(taxiPhysics.heading);
@@ -593,76 +616,69 @@ function update_taxi(dt) {
     }
     if (velocity.y > taxiPhysics.maxVelocityY) velocity.y = taxiPhysics.maxVelocityY;
 
-    // vertical: land on surfaces within 0.4 of their top, bump heads on the way up
+    // vertical
     const wasOnGround = taxiPhysics.onGround;
-    const impactVelocity = Math.min(velocity.y, 0);
+    const impactSpeed = Math.max(-velocity.y, 0);
     taxiPhysics.onGround = false;
     gameState.isRefueling = false;
-    let landedPlatform = null;
+    let landedOn = null;
 
     let newY = currentY + velocity.y * dt;
     place_taxi(currentX, newY, currentZ);
+    const prevBottom = taxi_bottom() - (newY - currentY);
 
-    const taxiCenterY = scene.taxi.world_bounding.center[1];
-    const taxiHalfY = scene.taxi.world_bounding.halfsize[1];
-    const taxiBottom = taxiCenterY - taxiHalfY;
-
-    for (const hit of check_taxi_collisions(scene.taxi, scene.root)) {
-        if (velocity.y > 0) {
+    if (velocity.y > 0) {
+        // bumped into something overhead
+        if (wall_hits(prevBottom).length > 0) {
             newY = currentY;
             velocity.y = 0;
-            break;
         }
-
-        const objTop = hit.max[1];
-        if (taxiBottom >= objTop - 0.4 && taxiBottom <= objTop + 0.4) {
-            taxiPhysics.onGround = true;
-            landedPlatform = hit.node;
-            if (hit.node.isRefuelStation) gameState.isRefueling = true;
-
-            newY += (objTop + taxiHalfY) - taxiCenterY;
+    } else {
+        // land on the highest surface whose top the taxi was above (even if it moved far this step)
+        const surfaces = taxi_hits().filter(hit => prevBottom >= hit.max[1] - LAND_TOLERANCE);
+        if (surfaces.length > 0) {
+            const surface = surfaces.reduce((a, b) => (b.max[1] > a.max[1] ? b : a));
+            newY += surface.max[1] - taxi_bottom();
             velocity.y = 0;
-            break;
+            taxiPhysics.onGround = true;
+            landedOn = surface.node;
+            gameState.isRefueling = !!landedOn.isRefuelStation;
         }
     }
 
     if (taxiPhysics.onGround) {
-        if (!wasOnGround && impactVelocity < -0.5) {
-            handle_landing(grade_landing(Math.abs(impactVelocity)), landedPlatform);
-        } else if (landedPlatform && passenger.hasPassenger &&
-                   landedPlatform.isDropoffPlatform && landedPlatform === passenger.dropoffPlatform) {
-            handle_landing(LANDING_GRADES.good, landedPlatform);
+        if (!wasOnGround) {
+            const grade = grade_landing(impactSpeed);
+            if (grade === LANDING_GRADES.crash) {
+                lose_life(true);
+                return;
+            }
+            serve_platform(landedOn, grade);
+        } else {
+            serve_platform(landedOn, LANDING_GRADES.good);
         }
     }
 
-    // horizontal: cancel movement along an axis on any overlap
+    // horizontal: cancel movement along an axis that runs into a wall
     let newX = currentX + velocity.x * dt;
     place_taxi(newX, newY, currentZ);
-    if (check_taxi_collisions(scene.taxi, scene.root).length > 0) {
+    if (wall_hits().length > 0) {
         newX = currentX;
         velocity.x = 0;
     }
 
     let newZ = currentZ + velocity.z * dt;
     place_taxi(newX, newY, newZ);
-    if (check_taxi_collisions(scene.taxi, scene.root).length > 0) {
+    if (wall_hits().length > 0) {
         newZ = currentZ;
         velocity.z = 0;
     }
 
-    // fell out of the world: back to spawn
-    if (newY < -20) {
-        const spawn = scene.level.spawn_position;
-        newX = spawn.x;
-        newY = spawn.y;
-        newZ = spawn.z;
-        Object.assign(velocity, { x: 0, y: 0, z: 0 });
-    }
     Object.assign(position, { x: newX, y: newY, z: newZ });
     set_taxi_transform(newX, newY, newZ);
 
-    if (gameState.isRefueling && gameState.fuel < gameState.maxFuel) {
-        gameState.fuel = Math.min(gameState.maxFuel, gameState.fuel + gameState.refuelRate * dt);
+    if (gameState.isRefueling) {
+        gameState.fuel = Math.min(MAX_FUEL, gameState.fuel + FUEL_PER_SECOND.refuel * dt);
     }
 
     set_flame(scene.taxi.thrustFlame1, inputKeys.forward && hasFuel, [0.3, 0.3, 0.5]);
@@ -706,16 +722,19 @@ function render(now) {
         return;
     }
 
-    const passenger = gameState.passenger;
-    if (passenger.hasPassenger) {
-        passenger.currentFare = Math.max(0, passenger.currentFare - passenger.fareDecayRate * dt);
-    }
-
     scene.time = elapsed;
-    update_taxi(dt);
 
-    if (taxiPhysics.position.y < scene.level.deathY && gameState.lives > 0) {
-        handle_crash();
+    if (!gameState.inLevelTransition) {
+        const passenger = gameState.passenger;
+        if (passenger.hasPassenger) {
+            passenger.currentFare = Math.max(0, passenger.currentFare - FARE_DECAY_PER_SECOND * dt);
+        }
+
+        update_taxi(dt);
+
+        if (!gameState.isGameOver && taxiPhysics.position.y < scene.level.deathY) {
+            lose_life(true);
+        }
     }
 
     update_camera(dt);
@@ -727,6 +746,8 @@ function render(now) {
 
     requestAnimationFrame(render);
 }
+
+set_crt(true);
 
 window.onload = () => {
     generate_new_level();

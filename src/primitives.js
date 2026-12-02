@@ -93,7 +93,7 @@ function cone_data(u_steps, v_steps, r, h) {
 
             vertices.push(x, y, z);
 
-            normals.push(h * c * inverse_hyp, h * s * inverse_hyp, r * inverse_hyp);
+            normals.push(h * c * inverse_hyp, h * s * inverse_hyp, -r * inverse_hyp);
 
             tex_coords.push(u, v);
         }

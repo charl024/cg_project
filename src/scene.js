@@ -13,15 +13,15 @@ function create_scene(gl, program) {
     };
 
     const WEATHER_TYPES = {
-        clear:    { name: "Clear",    skyColor: [0.0, 0.0, 0.0],    light1: [0.7, 0.7, 0.65], light2: [0.3, 0.3, 0.4],  rain: 0.0, snow: 0.0 },
-        sunset:   { name: "Sunset",   skyColor: [0.15, 0.05, 0.02], light1: [1.0, 0.5, 0.2],  light2: [0.6, 0.3, 0.4],  rain: 0.0, snow: 0.0 },
-        space:    { name: "Space",    skyColor: [0.0, 0.0, 0.02],   light1: [0.5, 0.5, 0.6],  light2: [0.2, 0.2, 0.3],  rain: 0.0, snow: 0.0 },
-        foggy:    { name: "Foggy",    skyColor: [0.3, 0.3, 0.35],   light1: [0.5, 0.5, 0.5],  light2: [0.4, 0.4, 0.4],  rain: 0.0, snow: 0.0 },
-        storm:    { name: "Storm",    skyColor: [0.05, 0.05, 0.08], light1: [0.3, 0.3, 0.35], light2: [0.2, 0.2, 0.25], rain: 1.0, snow: 0.0 },
-        rainy:    { name: "Rainy",    skyColor: [0.15, 0.15, 0.2],  light1: [0.4, 0.4, 0.45], light2: [0.3, 0.3, 0.35], rain: 0.7, snow: 0.0 },
-        snowy:    { name: "Snowy",    skyColor: [0.25, 0.25, 0.3],  light1: [0.6, 0.6, 0.7],  light2: [0.4, 0.4, 0.5],  rain: 0.0, snow: 1.0 },
-        blizzard: { name: "Blizzard", skyColor: [0.4, 0.4, 0.45],   light1: [0.5, 0.5, 0.55], light2: [0.4, 0.4, 0.45], rain: 0.0, snow: 1.5 },
-        dawn:     { name: "Dawn",     skyColor: [0.1, 0.05, 0.1],   light1: [0.8, 0.6, 0.7],  light2: [0.4, 0.3, 0.5],  rain: 0.0, snow: 0.0 },
+        clear:    { name: "Clear",    skyColor: [0.0, 0.0, 0.0],    light1: [0.7, 0.7, 0.65], light2: [0.3, 0.3, 0.4],  fog: 0.0,   rain: 0.0, snow: 0.0 },
+        sunset:   { name: "Sunset",   skyColor: [0.15, 0.05, 0.02], light1: [1.0, 0.5, 0.2],  light2: [0.6, 0.3, 0.4],  fog: 0.0,   rain: 0.0, snow: 0.0 },
+        space:    { name: "Space",    skyColor: [0.0, 0.0, 0.02],   light1: [0.5, 0.5, 0.6],  light2: [0.2, 0.2, 0.3],  fog: 0.0,   rain: 0.0, snow: 0.0 },
+        foggy:    { name: "Foggy",    skyColor: [0.3, 0.3, 0.35],   light1: [0.5, 0.5, 0.5],  light2: [0.4, 0.4, 0.4],  fog: 0.02,  rain: 0.0, snow: 0.0 },
+        storm:    { name: "Storm",    skyColor: [0.05, 0.05, 0.08], light1: [0.3, 0.3, 0.35], light2: [0.2, 0.2, 0.25], fog: 0.01,  rain: 1.0, snow: 0.0 },
+        rainy:    { name: "Rainy",    skyColor: [0.15, 0.15, 0.2],  light1: [0.4, 0.4, 0.45], light2: [0.3, 0.3, 0.35], fog: 0.005, rain: 0.7, snow: 0.0 },
+        snowy:    { name: "Snowy",    skyColor: [0.25, 0.25, 0.3],  light1: [0.6, 0.6, 0.7],  light2: [0.4, 0.4, 0.5],  fog: 0.01,  rain: 0.0, snow: 1.0 },
+        blizzard: { name: "Blizzard", skyColor: [0.4, 0.4, 0.45],   light1: [0.5, 0.5, 0.55], light2: [0.4, 0.4, 0.45], fog: 0.02,  rain: 0.0, snow: 1.5 },
+        dawn:     { name: "Dawn",     skyColor: [0.1, 0.05, 0.1],   light1: [0.8, 0.6, 0.7],  light2: [0.4, 0.3, 0.5],  fog: 0.0,   rain: 0.0, snow: 0.0 },
     };
     const WEATHER_LIST = Object.keys(WEATHER_TYPES);
 
@@ -32,15 +32,17 @@ function create_scene(gl, program) {
     const ARROW_OFFSET_Y = 10.0;
     const REFUEL_X = 10;
     const REFUEL_Z = -25;
+    const SPAWN_CLEARANCE = 0.6;  // taxi origin above a surface; its box bottom sits 0.5 below the origin
 
     function empty_level() {
         return {
             spawn_position: null,
             platforms: [],
+            colliders: [],
             goalArrow: null,
             currentPickupPlatform: null,
             currentDropoffPlatform: null,
-            deathY: -100,
+            deathY: -20,
         };
     }
 
@@ -60,20 +62,32 @@ function create_scene(gl, program) {
         level: empty_level(),
     };
 
+    // Cube node; the unit cube spans [-1, 1], so `scale` is the box's half-size.
     function box(position, scale, material, texture = null, rotation = [0, 0, 0]) {
-        return create_model_node({ position, rotation, scale, shape: shapes.cube, material, texture });
+        const node = create_model_node({ position, rotation, scale, shape: shapes.cube, material, texture });
+        node.center = position;
+        node.halfSize = scale;
+        return node;
     }
 
-    function add_platform(base, p, location, isRefuelStation = false) {
-        p.platformLocation = location;
-        if (isRefuelStation) p.isRefuelStation = true;
-        state.level.platforms.push(p);
-        add_children(base, p);
+    function with_texture_scale(material, textureScale) {
+        return { ...material, textureScale };
     }
 
-    function top_of(platform) {
-        const loc = platform.platformLocation;
-        return loc.y + loc.h / 2;
+    function top_of(node) {
+        return node.center[1] + node.halfSize[1];
+    }
+
+    function add_platform(base, node, { refuel = false, spawn = false } = {}) {
+        if (refuel) node.isRefuelStation = true;
+        if (spawn) node.isSpawnPlatform = true;
+        state.level.platforms.push(node);
+        add_children(base, node);
+        return node;
+    }
+
+    function spawn_on(platform) {
+        return { x: platform.center[0], y: top_of(platform) + SPAWN_CLEARANCE, z: platform.center[2] };
     }
 
     // taxi
@@ -156,13 +170,23 @@ function create_scene(gl, program) {
         return Math.round(n * t.max_hill_height);
     }
 
-    function terrain_height_at(t, worldX, worldZ) {
-        return sample_terrain_height(t, ...grid_cell(t, worldX, worldZ));
+    // a terrain column of height h is a box centred at h/2 - 5 with half-height h + 1
+    function hill_center_y(h) {
+        return h / 2 - 5;
+    }
+
+    function hill_top(h) {
+        return hill_center_y(h) + h + 1;
+    }
+
+    function terrain_top_at(t, worldX, worldZ) {
+        return hill_top(sample_terrain_height(t, ...grid_cell(t, worldX, worldZ)));
     }
 
     function generate_brick_tower_level() {
-        const base = create_level_root();
+        const base = create_model_node();
         const t = terrain_params(8, 0.1);
+        reseed_perlin();
 
         generate_perlin_terrain(base, t, grass_material, textures.grass);
         state.level.spawn_position = select_taxi_spawn_position(t);
@@ -173,8 +197,9 @@ function create_scene(gl, program) {
     }
 
     function generate_mountain_level() {
-        const base = create_level_root();
+        const base = create_model_node();
         const t = terrain_params(100, 0.02);
+        reseed_perlin();
 
         generate_perlin_terrain(base, t, snow_material, textures.snow);
         state.level.spawn_position = select_taxi_spawn_position(t);
@@ -182,8 +207,9 @@ function create_scene(gl, program) {
         generate_mountain_cliff_platforms(base, t);
 
         if (state.level.platforms.length > 0) {
-            const loc = select_spawn_platform().platformLocation;
-            state.level.spawn_position = { x: loc.x, y: loc.y + loc.h / 2 + 1.5, z: loc.z };
+            const spawnPlatform = select_spawn_platform();
+            spawnPlatform.isSpawnPlatform = true;
+            state.level.spawn_position = spawn_on(spawnPlatform);
         }
 
         add_goal_arrow(base);
@@ -193,13 +219,13 @@ function create_scene(gl, program) {
     function generate_perlin_terrain(base, t, material, texture) {
         for (let z = 0; z < t.grid_length; z++) {
             for (let x = 0; x < t.grid_width; x++) {
-                const y = sample_terrain_height(t, x, z);
+                const h = sample_terrain_height(t, x, z);
                 const px = -BASE_WIDTH + x * t.cell_width + t.cell_width / 2;
                 const pz = -BASE_LENGTH + z * t.cell_length + t.cell_length / 2;
 
-                const hill = box([px, y / 2 - 5, pz], [t.cell_width, y + 1, t.cell_length], material, texture);
-                hill.material.textureScale = [t.cell_width / 4.0, (y + 1) / 8.0];
-                add_children(base, hill);
+                // half-size is half a cell so neighbouring columns tile without overlapping
+                const hillMaterial = with_texture_scale(material, [t.cell_width / 8.0, (h + 1) / 8.0]);
+                add_children(base, box([px, hill_center_y(h), pz], [t.cell_width / 2, h + 1, t.cell_length / 2], hillMaterial, texture));
             }
         }
     }
@@ -226,7 +252,7 @@ function create_scene(gl, program) {
 
         const x = best ? best.x : 0;
         const z = best ? best.z : -BASE_LENGTH * 0.75;
-        return { x, y: terrain_height_at(t, x, z) + 1.5, z };
+        return { x, y: terrain_top_at(t, x, z) + SPAWN_CLEARANCE, z };
     }
 
     function select_spawn_platform() {
@@ -234,33 +260,29 @@ function create_scene(gl, program) {
         const MIN_PLATFORM_SPACING = 8;
         const EDGE_MARGIN = 10;
         const platforms = state.level.platforms;
-        const farFromRefuel = loc => Math.hypot(loc.x - REFUEL_X, loc.z - REFUEL_Z) >= MIN_REFUEL_DIST;
+        const farFromRefuel = p => Math.hypot(p.center[0] - REFUEL_X, p.center[2] - REFUEL_Z) >= MIN_REFUEL_DIST;
 
         const valid = platforms.filter(platform => {
-            const loc = platform.platformLocation;
-            if (!farFromRefuel(loc)) return false;
+            if (!farFromRefuel(platform)) return false;
             return !platforms.some(other => other !== platform &&
-                Math.hypot(loc.x - other.platformLocation.x, loc.z - other.platformLocation.z) < MIN_PLATFORM_SPACING);
+                Math.hypot(platform.center[0] - other.center[0], platform.center[2] - other.center[2]) < MIN_PLATFORM_SPACING);
         });
 
         if (valid.length === 0) {
-            return platforms.find(p => farFromRefuel(p.platformLocation)) || platforms[0];
+            return platforms.find(farFromRefuel) || platforms[0];
         }
 
-        const interior = valid.filter(p => {
-            const loc = p.platformLocation;
-            return Math.abs(loc.x) <= BASE_WIDTH - EDGE_MARGIN && Math.abs(loc.z) <= BASE_LENGTH - EDGE_MARGIN;
-        });
+        const interior = valid.filter(p =>
+            Math.abs(p.center[0]) <= BASE_WIDTH - EDGE_MARGIN && Math.abs(p.center[2]) <= BASE_LENGTH - EDGE_MARGIN);
         const candidates = interior.length > 0 ? interior : valid;
         return candidates[Math.floor(Math.random() * candidates.length)];
     }
 
     function create_refuel_tower(base, t) {
-        const terrainHeight = terrain_height_at(t, REFUEL_X, REFUEL_Z);
         const towerHeight = 3;
-        const baseY = terrainHeight - 5 + terrainHeight / 2;
+        const y = terrain_top_at(t, REFUEL_X, REFUEL_Z) + towerHeight / 2 - 0.5;
 
-        const tower = box([REFUEL_X, baseY + towerHeight / 2 + 0.5, REFUEL_Z], [4.2, towerHeight, 4.2], metal_blue_material);
+        const tower = box([REFUEL_X, y, REFUEL_Z], [4.2, towerHeight, 4.2], metal_blue_material);
         tower.isRefuelStation = true;
         add_children(base, tower);
     }
@@ -277,14 +299,11 @@ function create_scene(gl, program) {
             if (Math.hypot(point.x - spawn.x, point.z - spawn.z) < 15) continue;
             if (Math.hypot(point.x - REFUEL_X, point.z - REFUEL_Z) < 8) continue;
 
-            const terrainHeight = terrain_height_at(t, point.x, point.z);
             const towerHeight = 4 + Math.random() * 10;
-            const baseY = terrainHeight - 5 + terrainHeight / 2;
-            const y = baseY + towerHeight / 2 + 0.5;
+            const y = terrain_top_at(t, point.x, point.z) + towerHeight / 2 - 0.5;
+            const material = with_texture_scale(metal_red_material, [1.0, towerHeight / 2.0]);
 
-            const tower = box([point.x, y, point.z], [3.0, towerHeight, 3.0], metal_red_material, textures.red_brick);
-            tower.material.textureScale = [1.0, towerHeight / 2.0];
-            add_platform(base, tower, { x: point.x, y, z: point.z, h: towerHeight });
+            add_platform(base, box([point.x, y, point.z], [3.0, towerHeight, 3.0], material, textures.red_brick));
         }
     }
 
@@ -300,36 +319,25 @@ function create_scene(gl, program) {
             if (Math.hypot(point.x - spawn.x, point.z - spawn.z) < 20) continue;
             if (Math.hypot(point.x - REFUEL_X, point.z - REFUEL_Z) < 12) continue;
 
-            const terrainHeight = terrain_height_at(t, point.x, point.z);
-            const offset = 8 + Math.random() * 20;
-            const y = terrainHeight - 5 + terrainHeight / 2 + offset;
-            const h = 1.5 + Math.random() * 3;
-
-            const ledge = box([point.x, y, point.z], [4.0, 1.0, 4.0], blue_material);
-            ledge.material.textureScale = [1.0, 1.0 / 2.0];
-            add_platform(base, ledge, { x: point.x, y, z: point.z, h });
+            const y = terrain_top_at(t, point.x, point.z) - 1 + 8 + Math.random() * 20;
+            add_platform(base, box([point.x, y, point.z], [4.0, 1.0, 4.0], blue_material));
         }
     }
 
     // floating-platform levels (lava sea, spiral)
 
     function generate_lava_sea_level() {
-        const base = create_level_root();
+        const base = create_model_node();
 
         add_children(base, box([0.0, -10.0, 0.0], [200.0, 1.0, 200.0], lava_material, textures.lava));
         state.level.deathY = -8;
 
-        const spawnX = 0, spawnZ = -30, spawnY = 5;
-        const spawnPlatform = box([spawnX, spawnY, spawnZ], [6.0, 1.0, 6.0], metal_gray_material);
-        spawnPlatform.platformLocation = { x: spawnX, y: spawnY + 0.5, z: spawnZ, h: 1 };
-        add_children(base, spawnPlatform);
-        state.level.spawn_position = { x: spawnX, y: spawnY + 1.5, z: spawnZ };
+        const spawnX = 0, spawnZ = -30;
+        const spawnPlatform = add_platform(base, box([spawnX, 5, spawnZ], [6.0, 1.0, 6.0], metal_gray_material), { spawn: true });
+        state.level.spawn_position = spawn_on(spawnPlatform);
 
-        const refuelX = 25, refuelZ = 25, refuelY = 8;
-        add_platform(base,
-            box([refuelX, refuelY, refuelZ], [5.0, 1.0, 5.0], metal_blue_material),
-            { x: refuelX, y: refuelY + 0.5, z: refuelZ, h: 1 },
-            true);
+        const refuelX = 25, refuelZ = 25;
+        add_platform(base, box([refuelX, 8, refuelZ], [5.0, 1.0, 5.0], metal_blue_material), { refuel: true });
 
         const bounds = {
             xmin: -BASE_WIDTH + 10, xmax: BASE_WIDTH - 10,
@@ -337,14 +345,12 @@ function create_scene(gl, program) {
             zmin: -BASE_LENGTH + 10, zmax: BASE_LENGTH - 10
         };
 
-        for (const point of get_spaced_points(bounds, 40, 40, 15, false)) {
+        for (const point of get_spaced_points(bounds, 25, 40, 15, false)) {
             if (Math.hypot(point.x - spawnX, point.z - spawnZ) < 15) continue;
             if (Math.hypot(point.x - refuelX, point.z - refuelZ) < 12) continue;
 
             const y = 3 + Math.random() * 15;
-            add_platform(base,
-                box([point.x, y, point.z], [4.0, 1.0, 4.0], metal_gray_material),
-                { x: point.x, y, z: point.z, h: 1 });
+            add_platform(base, box([point.x, y, point.z], [4.0, 1.0, 4.0], metal_gray_material));
         }
 
         add_goal_arrow(base);
@@ -352,58 +358,48 @@ function create_scene(gl, program) {
     }
 
     function generate_spiral_staircase_level() {
-        const base = create_level_root();
+        const base = create_model_node();
 
         const tower_height = 120.0;
         const platform_radius = 22.0;
         const num_platforms = 15;
         const vertical_step = tower_height / num_platforms;
 
-        const spawnY = 3.0;
-        const spawnPlatform = box([0, spawnY, -18], [6, 1, 6], metal_gray_material);
-        spawnPlatform.platformLocation = { x: 0, y: spawnY + 0.5, z: -18, h: 1 };
-        add_children(base, spawnPlatform);
-        state.level.spawn_position = { x: 0, y: spawnY + 1.5, z: -18 };
+        const spawnPlatform = add_platform(base, box([0, 3.0, -18], [6, 1, 6], metal_gray_material), { spawn: true });
+        state.level.spawn_position = spawn_on(spawnPlatform);
 
-        const refuelY = tower_height * 0.45;
-        add_platform(base,
-            box([0, refuelY, platform_radius], [6, 1, 6], metal_blue_material),
-            { x: 0, y: refuelY + 0.5, z: platform_radius, h: 1 },
-            true);
+        add_platform(base, box([0, tower_height * 0.45, platform_radius], [6, 1, 6], metal_blue_material), { refuel: true });
 
         for (let i = 0; i < num_platforms; i++) {
             const angle = i * 0.5;
-            const x = Math.cos(angle) * platform_radius;
-            const z = Math.sin(angle) * platform_radius;
-            const y = 3 + i * vertical_step;
-
-            const step = box([x, y, z], [5.0, 1.0, 3.0], metal_red_material, null, [0, angle + Math.PI / 2, 0]);
-            step.material.textureScale = [1.0, 1.0];
-            add_platform(base, step, { x, y, z, h: 1 });
+            const position = [
+                Math.cos(angle) * platform_radius,
+                3 + i * vertical_step,
+                Math.sin(angle) * platform_radius
+            ];
+            add_platform(base, box(position, [5.0, 1.0, 3.0], metal_red_material, null, [0, angle + Math.PI / 2, 0]));
         }
-
-        state.level.deathY = -20;
 
         add_goal_arrow(base);
         return base;
     }
 
-    function create_level_root() {
-        return create_model_node();
-    }
-
     // goal arrow & passengers
 
-    function add_goal_arrow(base) {
-        const platforms = state.level.platforms;
-        if (platforms.length === 0) return;
+    // platforms a new passenger may wait on
+    function pickup_candidates(exclude = null) {
+        return state.level.platforms.filter(p => !p.isRefuelStation && !p.isSpawnPlatform && p !== exclude);
+    }
 
-        const pickup = platforms[Math.floor(Math.random() * platforms.length)];
+    function add_goal_arrow(base) {
+        const candidates = pickup_candidates();
+        if (candidates.length === 0) return;
+
+        const pickup = candidates[Math.floor(Math.random() * candidates.length)];
         pickup.isPickupPlatform = true;
         state.level.currentPickupPlatform = pickup;
 
-        const loc = pickup.platformLocation;
-        const tail = box([loc.x, top_of(pickup) + ARROW_OFFSET_Y, loc.z], [0.4, 2.0, 0.4], goal_arrow_green_material);
+        const tail = box([pickup.center[0], top_of(pickup) + ARROW_OFFSET_Y, pickup.center[2]], [0.4, 2.0, 0.4], goal_arrow_green_material);
         const head = create_model_node({
             position: [0.0, -1.5, 0.0],
             rotation: [-Math.PI / 2, 0, 0],
@@ -428,39 +424,50 @@ function create_scene(gl, program) {
 
     function point_goal_arrow_at(platform, material) {
         const arrow = state.level.goalArrow;
-        const loc = platform.platformLocation;
-        arrow.local = mat4Translate(mat4Identity(), [loc.x, top_of(platform) + ARROW_OFFSET_Y, loc.z]);
+        if (!arrow) return;
+        arrow.local = mat4Translate(mat4Identity(), [platform.center[0], top_of(platform) + ARROW_OFFSET_Y, platform.center[2]]);
         arrow.material = material;
         arrow.children[0].material = material;
     }
 
-    function get_random_dropoff_platform(pickupPlatform) {
+    // Picks a destination for a passenger boarding at pickupPlatform and points the arrow at it.
+    // Returns null (and leaves the pickup untouched) when there is nowhere to go.
+    function assign_dropoff(pickupPlatform) {
         const candidates = state.level.platforms.filter(p => !p.isRefuelStation && p !== pickupPlatform);
-        if (candidates.length < 2) return candidates[0] || null;
+        if (candidates.length === 0) return null;
 
         const dropoff = candidates[Math.floor(Math.random() * candidates.length)];
-        if (pickupPlatform) pickupPlatform.isPickupPlatform = false;
+        pickupPlatform.isPickupPlatform = false;
         dropoff.isDropoffPlatform = true;
+        state.level.currentPickupPlatform = null;
         state.level.currentDropoffPlatform = dropoff;
+
+        point_goal_arrow_at(dropoff, goal_arrow_yellow_material);
         return dropoff;
     }
 
-    function set_goal_arrow_target(platform) {
-        point_goal_arrow_at(platform, goal_arrow_yellow_material);
-    }
-
+    // Clears the current pickup/dropoff and chooses a new pickup, avoiding the platform
+    // the taxi is parked on after a delivery.
     function setup_next_passenger() {
         const lvl = state.level;
-        if (lvl.currentDropoffPlatform) lvl.currentDropoffPlatform.isDropoffPlatform = false;
+        const parkedOn = lvl.currentDropoffPlatform;
 
-        const candidates = lvl.platforms.filter(p => !p.isRefuelStation && p !== lvl.currentDropoffPlatform);
+        for (const p of [lvl.currentPickupPlatform, lvl.currentDropoffPlatform]) {
+            if (p) {
+                p.isPickupPlatform = false;
+                p.isDropoffPlatform = false;
+            }
+        }
+        lvl.currentPickupPlatform = null;
+        lvl.currentDropoffPlatform = null;
+
+        let candidates = pickup_candidates(parkedOn);
+        if (candidates.length === 0) candidates = pickup_candidates();
         if (candidates.length === 0) return;
 
         const pickup = candidates[Math.floor(Math.random() * candidates.length)];
         pickup.isPickupPlatform = true;
         lvl.currentPickupPlatform = pickup;
-        lvl.currentDropoffPlatform = null;
-
         point_goal_arrow_at(pickup, goal_arrow_green_material);
     }
 
@@ -489,9 +496,12 @@ function create_scene(gl, program) {
         set_random_weather();
 
         const base = generate_level();
+        state.level.colliders = collect_nodes(base).filter(n => n.shape && !n.isGoalArrow);
+
         state.taxi = build_taxi(state.level.spawn_position);
         add_children(base, state.taxi);
         state.root = base;
+        walk_update(base, mat4Identity());
 
         return state.level.spawn_position;
     }
@@ -502,12 +512,12 @@ function create_scene(gl, program) {
         state,
         update_lights,
         regenerate_level,
-        get_random_dropoff_platform,
-        set_goal_arrow_target,
+        assign_dropoff,
         setup_next_passenger,
         set_random_weather,
         get_weather_sky_color: () => state.weather.config.skyColor,
         get_weather_name: () => state.weather.config.name,
+        get_fog_density: () => state.weather.config.fog,
         get_rain_intensity: () => state.weather.config.rain,
         get_snow_intensity: () => state.weather.config.snow,
     };
