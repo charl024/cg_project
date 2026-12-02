@@ -21,6 +21,8 @@ function resolve_material(material) {
     return m;
 }
 
+const NO_EMISSION = new Float32Array(3);
+
 class Shape {
     constructor(gl, program, geometry) {
         if (geometry.vertices.length % 3 !== 0) throw new Error("vertices not multiple of 3");
@@ -63,7 +65,7 @@ class Shape {
         this.buffers = [];
     }
 
-    draw(uniforms, material, texture_info, world, normal_matrix) {
+    draw(uniforms, material, texture_info, world, normal_matrix, emissive = NO_EMISSION, opacity = 1.0) {
         const gl = this.gl;
         const m = resolve_material(material);
         const has_texture = !!(texture_info && texture_info.texOn);
@@ -84,6 +86,8 @@ class Shape {
         gl.uniform1i(uniforms.uBumpOn, m.bumpOn ? 1 : 0);
         gl.uniform1i(uniforms.uTexOn, has_texture ? 1 : 0);
         gl.uniform3fv(uniforms.uMaterialColor, m.color);
+        gl.uniform3fv(uniforms.uEmissive, emissive);
+        gl.uniform1f(uniforms.uOpacity, opacity);
 
         gl.bindVertexArray(this.vao);
         gl.drawElements(gl.TRIANGLES, this.index_count, gl.UNSIGNED_SHORT, 0);

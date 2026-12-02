@@ -62,6 +62,8 @@ function create_scene(gl, program) {
         root: null,
         taxi: null,
         level: empty_level(),
+        // flattened disc under the taxi; drawn separately with blending
+        shadow: create_model_node({ shape: shapes.cylinder, material: shadow_material }),
     };
 
     // Cube node; the unit cube spans [-1, 1], so `scale` is the box's half-size.

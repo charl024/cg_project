@@ -80,6 +80,14 @@ const goal_arrow_yellow_material = {
     bumpOn: false
 };
 
+const shadow_material = {
+    Ka: 0.0,
+    Kd: 0.0,
+    Ks: 0.0,
+    color: [0.0, 0.0, 0.0],
+    bumpOn: false
+};
+
 // taxi
 const taxi_paint_material = {
     Ka: 0.3,

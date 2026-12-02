@@ -35,7 +35,7 @@ gl.useProgram(program);
 // per-draw uniforms (set in Shape.draw)
 const uniforms = {
     uMTM: gl.getUniformLocation(program, "uModelTransformationMatrix"),
-    ...uniform_locations(program, ["uNormalMatrix", "uKa", "uKd", "uKs", "uAlpha", "uMaterialColor", "uBumpOn", "uTexOn", "uTexScale"]),
+    ...uniform_locations(program, ["uNormalMatrix", "uKa", "uKd", "uKs", "uAlpha", "uMaterialColor", "uBumpOn", "uTexOn", "uTexScale", "uEmissive", "uOpacity"]),
 };
 
 // per-frame uniforms
@@ -290,11 +290,11 @@ let levelTransitionTimer = null;
 
 // a landing gets the first grade whose minimum impact speed it reaches
 const LANDING_GRADES = {
-    crash:   { minSpeed: 12.0, multiplier: 0.0 },
-    rough:   { minSpeed: 8.0,  multiplier: 0.5 },
-    ok:      { minSpeed: 5.0,  multiplier: 1.0 },
-    good:    { minSpeed: 3.0,  multiplier: 1.5 },
-    perfect: { minSpeed: 0.0,  multiplier: 2.0 },
+    crash:   { minSpeed: 12.0, multiplier: 0.0, label: "CRASH",   color: "#ff3333" },
+    rough:   { minSpeed: 8.0,  multiplier: 0.5, label: "ROUGH",   color: "#ff9900" },
+    ok:      { minSpeed: 5.0,  multiplier: 1.0, label: "OK",      color: "#ffff00" },
+    good:    { minSpeed: 3.0,  multiplier: 1.5, label: "GOOD",    color: "#aaff00" },
+    perfect: { minSpeed: 0.0,  multiplier: 2.0, label: "PERFECT", color: "#00ff66" },
 };
 
 function grade_landing(speed) {
@@ -305,7 +305,8 @@ function grade_landing(speed) {
 
 const hud = {
     money: document.getElementById("moneyDisplay"),
-    velocity: document.getElementById("velocityDisplay"),
+    descent: document.getElementById("descentDisplay"),
+    gradeText: document.getElementById("gradeText"),
     fuelBar: document.getElementById("fuelBar"),
     tripTimer: document.getElementById("tripTimer"),
     lifeIcons: document.querySelectorAll(".life-icon"),
@@ -324,7 +325,13 @@ function show(key, value, apply) {
 function update_ui() {
     const v = taxiPhysics.velocity;
     show("money", gameState.money.toFixed(2), text => hud.money.textContent = text);
-    show("velocity", Math.round(Math.sqrt(v.x ** 2 + v.y ** 2 + v.z ** 2)), speed => hud.velocity.textContent = speed);
+    // vertical speed: ▼ falling (colored by the landing grade it would earn), ▲ rising
+    const falling = v.y < -0.05;
+    const verticalText = `${falling ? "▼" : v.y > 0.05 ? "▲" : ""}${Math.abs(v.y).toFixed(1)}`;
+    show("vertical", verticalText, text => {
+        hud.descent.textContent = text;
+        hud.descent.style.color = falling ? grade_landing(-v.y).color : "#fff";
+    });
 
     show("fuel", Math.max(0, (gameState.fuel / MAX_FUEL) * 100).toFixed(1), pct => hud.fuelBar.style.width = `${pct}%`);
     show("refueling", gameState.isRefueling, refueling => hud.fuelBar.style.background = refueling
@@ -410,14 +417,22 @@ function restart_game() {
 }
 
 // pick up or drop off when the taxi is on a goal platform
+function show_grade(text, color) {
+    hud.gradeText.textContent = text;
+    hud.gradeText.style.color = color;
+    play_overlay(["gradeText"], 1600);
+}
+
 function serve_platform(platform, grade) {
     if (!platform) return;
 
     const passenger = gameState.passenger;
     if (!passenger.hasPassenger && platform.isPickupPlatform) {
         pickup_passenger(platform);
+        if (passenger.hasPassenger) show_grade(grade.label, grade.color);
     } else if (passenger.hasPassenger && platform === passenger.dropoffPlatform) {
-        deliver_passenger(grade);
+        const earned = deliver_passenger(grade);
+        show_grade(`${grade.label} ×${grade.multiplier}  +$${earned.toFixed(2)}`, grade.color);
     }
 }
 
@@ -431,8 +446,10 @@ function pickup_passenger(platform) {
     passenger.dropoffPlatform = dropoff;
 }
 
+// returns the amount earned
 function deliver_passenger(grade) {
-    gameState.money += gameState.passenger.currentFare * grade.multiplier;
+    const earned = gameState.passenger.currentFare * grade.multiplier;
+    gameState.money += earned;
     gameState.deliverCount++;
     clear_passenger();
 
@@ -441,6 +458,7 @@ function deliver_passenger(grade) {
     } else {
         scene_builder.setup_next_passenger();
     }
+    return earned;
 }
 
 function generate_new_level() {
@@ -709,6 +727,63 @@ function update_taxi(dt) {
     set_flame(scene.taxi.rightFlame, (inputKeys.right || inputKeys.strafeRight) && hasFuel, [0.3, 0.4, 1.0]);
 }
 
+// ---------- Landing aids: drop shadow & target pad glow ----------
+
+const SHADOW_FADE_HEIGHT = 30;  // shadow is faintest this far above the surface
+
+// Places the shadow on the surface under the taxi; returns that surface ({ node, top }) or null.
+function update_shadow() {
+    const shadow = scene.shadow;
+    const { x, z } = taxiPhysics.position;
+    const surface = surface_below(scene.level.colliders, x, z, taxi_bottom() + CONTACT_EPS);
+
+    shadow.visible = !!surface;
+    if (!surface) return null;
+
+    const height = Math.max(0, taxi_bottom() - surface.top);
+    const nearness = Math.max(0.15, 1 - height / SHADOW_FADE_HEIGHT);
+    shadow.opacity = 0.6 * nearness;
+
+    const size = 0.75 + 0.25 * nearness;  // a little smaller when high up
+    const placement = mat4Translate(mat4Identity(), [x, surface.top + 0.02, z]);
+    shadow.local = mat4RotateY(placement, taxiPhysics.heading + Math.PI / 2);
+    shadow.dynamic = mat4Scale(mat4Identity(), [1.1 * size, 0.01, 0.6 * size]);
+    walk_update(shadow, mat4Identity());
+    return surface;
+}
+
+const PAD_GLOW = {
+    pickup: [0.1, 0.7, 0.25],   // matches the green arrow
+    dropoff: [0.8, 0.6, 0.0],   // matches the yellow arrow
+};
+let glowingPad = null;
+
+// Pulses the current goal pad; brighter while the taxi is right above it.
+function update_pad_glow(time, surfaceBelow) {
+    const passenger = gameState.passenger;
+    const target = passenger.hasPassenger ? passenger.dropoffPlatform : scene.level.currentPickupPlatform;
+
+    if (glowingPad && glowingPad !== target) glowingPad.emissive = undefined;
+    glowingPad = target;
+    if (!target) return;
+
+    const over = surfaceBelow && surfaceBelow.node === target;
+    const pulse = 0.5 + 0.5 * Math.sin(time * (over ? 8 : 4));
+    const strength = over ? 0.35 + 0.3 * pulse : 0.12 + 0.12 * pulse;
+    const color = passenger.hasPassenger ? PAD_GLOW.dropoff : PAD_GLOW.pickup;
+    target.emissive = color.map(c => c * strength);
+}
+
+function draw_shadow() {
+    if (!scene.shadow.visible) return;
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);  // keep the framebuffer opaque
+    gl.depthMask(false);
+    walk_draw(scene.shadow, uniforms);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+}
+
 // ---------- Main loop ----------
 
 // Physics runs in fixed steps so the taxi behaves the same at any frame rate.
@@ -730,6 +805,7 @@ function draw_frame(elapsed) {
 
     set_global_uniforms(compute_view_matrix());
     walk_draw(scene.root, uniforms);
+    draw_shadow();
 
     if (crtEnabled) {
         apply_effect(retroEffect, sceneTarget.texture, effectTarget.framebuffer, elapsed);
@@ -784,6 +860,7 @@ function render(now) {
     // only the taxi and the goal arrow move; everything else keeps the transform computed at load
     walk_update(scene.taxi, scene.root.world);
     if (scene.level.goalArrow) walk_update(scene.level.goalArrow, scene.root.world);
+    update_pad_glow(elapsed, update_shadow());
     draw_frame(elapsed);
 
     requestAnimationFrame(render);

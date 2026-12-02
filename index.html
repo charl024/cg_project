@@ -190,6 +190,30 @@
       animation: gameOverTextAnim 2.2s ease-out forwards;
     }
 
+    /* landing grade / fare popup */
+    .grade-text {
+      position: absolute;
+      top: 28%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-family: 'Courier New', monospace;
+      font-size: 36px;
+      font-weight: bold;
+      white-space: pre;
+      text-shadow: 0 0 12px currentColor, 3px 3px 0 #000;
+      z-index: 201;
+      pointer-events: none;
+      animation: gradePop 1.6s ease-out forwards;
+    }
+
+    @keyframes gradePop {
+      0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.6); }
+      12%  { opacity: 1; transform: translate(-50%, -50%) scale(1.15); }
+      25%  { transform: translate(-50%, -50%) scale(1); }
+      75%  { opacity: 1; }
+      100% { opacity: 0; transform: translate(-50%, -110%) scale(1); }
+    }
+
     .restart-hint {
       position: absolute;
       top: 62%;
@@ -409,8 +433,8 @@
       </div>
 
       <div class="ui-section">
-        <span class="ui-label">VEL</span>
-        <span class="ui-value" id="velocityDisplay">0</span>
+        <span class="ui-label">VERT</span>
+        <span class="ui-value" id="descentDisplay">0.0</span>
       </div>
     </div>
 
@@ -420,6 +444,8 @@
     <div id="gameOverOverlay" class="gameover-overlay hidden"></div>
     <div id="gameOverText" class="gameover-text hidden">GAME OVER</div>
     <div id="restartHint" class="restart-hint hidden">PRESS ENTER TO RESTART</div>
+
+    <div id="gradeText" class="grade-text hidden"></div>
 
     <div id="levelOverlay" class="level-overlay hidden"></div>
     <div id="levelText" class="level-text hidden">LEVEL 2</div>
@@ -492,6 +518,9 @@ uniform float uBumpStrength;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
 
+uniform vec3 uEmissive;   // self-illumination (target pad glow)
+uniform float uOpacity;   // < 1 only for blended overlays such as the drop shadow
+
 out vec4 fragColor;
 
 // tangent-space normal from the texture's red channel used as a height map
@@ -531,11 +560,11 @@ void main() {
   vec3 light = compute_light(uLightDir1, uLightColor1, normal)
              + compute_light(uLightDir2, uLightColor2, normal);
 
-  vec3 color = vColor * tex_color.rgb * light;
+  vec3 color = vColor * tex_color.rgb * light + uEmissive;
 
   // exponential distance fog toward the sky color
   float visibility = exp(-uFogDensity * length(vPosition));
-  fragColor = vec4(mix(uFogColor, color, visibility), 1.0);
+  fragColor = vec4(mix(uFogColor, color, visibility), uOpacity);
 }
   </script>
 

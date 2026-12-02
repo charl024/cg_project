@@ -52,7 +52,7 @@ function walk_update(node, parent_world) {
 
 function walk_draw(node, uniforms) {
     if (node.shape) {
-        node.shape.draw(uniforms, node.material, node.texture, node.world, node.normalMatrix);
+        node.shape.draw(uniforms, node.material, node.texture, node.world, node.normalMatrix, node.emissive, node.opacity);
     }
     for (const child of node.children) {
         walk_draw(child, uniforms);
@@ -77,6 +77,27 @@ function update_world_obb(node) {
     ];
     w.axes = axes.map(norm);
     w.halfsize = axes.map((axis, i) => half[i] * vec3Magnitude(axis));
+}
+
+// Highest collider whose top is at or below maxY and whose footprint contains (x, z).
+// Boxes are only ever rotated about y, so the footprint test uses their two horizontal axes.
+function surface_below(colliders, x, z, maxY) {
+    let best = null;
+    let bestTop = -Infinity;
+    for (const node of colliders) {
+        const { center, axes, halfsize } = node.world_bounding;
+        const top = center[1] + halfsize[1];
+        if (top > maxY || top <= bestTop) continue;
+
+        const dx = x - center[0];
+        const dz = z - center[2];
+        if (Math.abs(dx * axes[0][0] + dz * axes[0][2]) > halfsize[0]) continue;
+        if (Math.abs(dx * axes[2][0] + dz * axes[2][2]) > halfsize[2]) continue;
+
+        best = node;
+        bestTop = top;
+    }
+    return best && { node: best, top: bestTop };
 }
 
 function collect_nodes(node, out = []) {
