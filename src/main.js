@@ -248,6 +248,18 @@ function set_global_uniforms(view) {
 const MAX_LIVES = 5;
 const MAX_FUEL = 100.0;
 const FUEL_PER_SECOND = { thrust: 4.0, horizontal: 2.0, refuel: 33.0 };
+const REFUEL_PRICE = 0.15;           // dollars per fuel unit (full tank = $15)
+const LOW_FUEL = 25.0;               // warning threshold
+const GLIDE_GRAVITY_SCALE = 0.4;     // with an empty tank the taxi glides down...
+const GLIDE_MAX_DESCENT = 3.5;       // ...settling at this speed (a GOOD landing)
+const OUT_OF_FUEL_DELAY = 2.0;       // seconds stranded on the ground before losing a life
+
+// fare = BASE + PER_UNIT x trip length; no decay for a grace period, then it shrinks to a floor
+const FARE_BASE = 10.0;
+const FARE_PER_UNIT = 0.6;
+const FARE_GRACE_BASE = 5.0;         // seconds, plus trip length / FARE_GRACE_SPEED
+const FARE_GRACE_SPEED = 6.0;
+const FARE_FLOOR = 0.25;             // fraction of the starting fare
 const FARE_DECAY_PER_SECOND = 1.0;
 const LEVEL_TRANSITION_MS = 1500;
 
@@ -272,12 +284,15 @@ function new_game_state() {
         fuel: MAX_FUEL,
         money: 0.0,
         isRefueling: false,
+        strandedTime: 0,
         isGameOver: false,
         inLevelTransition: false,
         passenger: {
             hasPassenger: false,
             dropoffPlatform: null,
             currentFare: 0,
+            startFare: 0,
+            graceLeft: 0,
         },
         deliverCount: 0,
         deliverThreshold: 2,
@@ -306,6 +321,8 @@ function grade_landing(speed) {
 const hud = {
     money: document.getElementById("moneyDisplay"),
     descent: document.getElementById("descentDisplay"),
+    fuelGauge: document.querySelector(".fuel-bar-container"),
+    fuelWarning: document.getElementById("fuelWarning"),
     gradeText: document.getElementById("gradeText"),
     fuelBar: document.getElementById("fuelBar"),
     tripTimer: document.getElementById("tripTimer"),
@@ -334,18 +351,34 @@ function update_ui() {
     });
 
     show("fuel", Math.max(0, (gameState.fuel / MAX_FUEL) * 100).toFixed(1), pct => hud.fuelBar.style.width = `${pct}%`);
-    show("refueling", gameState.isRefueling, refueling => hud.fuelBar.style.background = refueling
-        ? "linear-gradient(90deg, #00aaff, #00ffff)"
-        : "linear-gradient(90deg, #ff6600, #ffcc00)");
+    const low = gameState.fuel < LOW_FUEL;
+    const broke = gameState.isRefueling && gameState.money <= 0 && gameState.fuel < MAX_FUEL;
+    const fuelState = broke ? "broke" : gameState.isRefueling ? "refueling" : low ? "low" : "normal";
+    show("fuelState", fuelState, state => {
+        hud.fuelBar.style.background = {
+            refueling: "linear-gradient(90deg, #00aaff, #00ffff)",
+            low: "linear-gradient(90deg, #ff0000, #ff4400)",
+            broke: "linear-gradient(90deg, #ff0000, #ff4400)",
+            normal: "linear-gradient(90deg, #ff6600, #ffcc00)",
+        }[state];
+        hud.fuelGauge.classList.toggle("low", state === "low" || state === "broke");
+        hud.fuelWarning.textContent = state === "broke" ? "NO CASH" : "LOW FUEL";
+        hud.fuelWarning.classList.toggle("hidden", state !== "low" && state !== "broke");
+    });
 
     show("lives", gameState.lives, lives =>
         hud.lifeIcons.forEach((icon, i) => icon.classList.toggle("lost", i >= lives)));
 
+    // fare: white while the grace period lasts, then green -> yellow -> orange as it shrinks
     const passenger = gameState.passenger;
-    const fare = passenger.hasPassenger ? passenger.currentFare.toFixed(2) : null;
-    show("fare", fare, f => {
-        hud.tripTimer.textContent = f === null ? "--" : `$${f}`;
-        hud.tripTimer.style.color = f === null ? "#888" : f > 20 ? "#00ff00" : f > 10 ? "#ffff00" : "#ff6600";
+    const fareText = passenger.hasPassenger ? `$${passenger.currentFare.toFixed(2)}` : "--";
+    const fraction = passenger.hasPassenger ? passenger.currentFare / passenger.startFare : 0;
+    const fareColor = !passenger.hasPassenger ? "#888"
+        : passenger.graceLeft > 0 ? "#ffffff"
+        : fraction > 0.66 ? "#00ff00" : fraction > 0.4 ? "#ffff00" : "#ff6600";
+    show("fare", fareText + fareColor, () => {
+        hud.tripTimer.textContent = fareText;
+        hud.tripTimer.style.color = fareColor;
     });
 }
 
@@ -375,6 +408,7 @@ function place_taxi_at_spawn() {
     Object.assign(taxiPhysics.velocity, { x: 0, y: 0, z: 0 });
     taxiPhysics.heading = 0;
     taxiPhysics.onGround = false;
+    gameState.strandedTime = 0;
     place_taxi(spawn.x, spawn.y, spawn.z);
 }
 
@@ -382,6 +416,8 @@ function clear_passenger() {
     gameState.passenger.hasPassenger = false;
     gameState.passenger.dropoffPlatform = null;
     gameState.passenger.currentFare = 0;
+    gameState.passenger.startFare = 0;
+    gameState.passenger.graceLeft = 0;
 }
 
 // Crashes, falls and the R key all cost a life, respawn the taxi and lose any passenger.
@@ -441,10 +477,23 @@ function pickup_passenger(platform) {
     const dropoff = scene_builder.assign_dropoff(platform);
     if (!dropoff) return;
 
+    const trip = vec3Magnitude([0, 1, 2].map(i => dropoff.center[i] - platform.center[i]));
     const passenger = gameState.passenger;
     passenger.hasPassenger = true;
-    passenger.currentFare = 20 + Math.random() * 10;
     passenger.dropoffPlatform = dropoff;
+    passenger.startFare = FARE_BASE + FARE_PER_UNIT * trip;
+    passenger.currentFare = passenger.startFare;
+    passenger.graceLeft = FARE_GRACE_BASE + trip / FARE_GRACE_SPEED;
+}
+
+function update_fare(dt) {
+    const passenger = gameState.passenger;
+    if (!passenger.hasPassenger) return;
+    if (passenger.graceLeft > 0) {
+        passenger.graceLeft = Math.max(0, passenger.graceLeft - dt);
+        return;
+    }
+    passenger.currentFare = Math.max(passenger.startFare * FARE_FLOOR, passenger.currentFare - FARE_DECAY_PER_SECOND * dt);
 }
 
 // returns the amount earned
@@ -594,6 +643,15 @@ function wall_hits(bottom = taxi_bottom()) {
     return taxi_hits().filter(hit => hit.max[1] - bottom > CONTACT_EPS);
 }
 
+// refuel pads sell fuel at REFUEL_PRICE; nothing flows once the money runs out
+function buy_fuel(dt) {
+    const wanted = Math.min(FUEL_PER_SECOND.refuel * dt, MAX_FUEL - gameState.fuel);
+    const affordable = gameState.money / REFUEL_PRICE;
+    const amount = Math.max(0, Math.min(wanted, affordable));
+    gameState.fuel += amount;
+    gameState.money = Math.max(0, gameState.money - amount * REFUEL_PRICE);
+}
+
 function set_flame(node, on, scale) {
     node.dynamic = mat4Scale(mat4Identity(), scale.map(s => on ? s : 0));
 }
@@ -635,13 +693,16 @@ function update_taxi(dt) {
         accelX = (dirX / len) * taxiPhysics.moveAccel;
         accelZ = (dirZ / len) * taxiPhysics.moveAccel;
     }
-    const accelY = (inputKeys.thrust && hasFuel)
-        ? taxiPhysics.thrustPower - taxiPhysics.gravity
+    // empty tank: weaker pull plus air drag sized so the glide settles at exactly GLIDE_MAX_DESCENT
+    const glideGravity = taxiPhysics.gravity * GLIDE_GRAVITY_SCALE;
+    const accelY = !hasFuel ? -glideGravity - (glideGravity / GLIDE_MAX_DESCENT) * velocity.y
+        : inputKeys.thrust ? taxiPhysics.thrustPower - taxiPhysics.gravity
         : -taxiPhysics.gravity;
 
     velocity.x += accelX * dt;
     velocity.y += accelY * dt;
     velocity.z += accelZ * dt;
+
 
     // drag constants are tuned per 1/60 s; scale them to the step length
     const drag = Math.pow(taxiPhysics.onGround ? taxiPhysics.groundDrag : taxiPhysics.airDrag, dt * 60);
@@ -717,8 +778,19 @@ function update_taxi(dt) {
     Object.assign(position, { x: newX, y: newY, z: newZ });
     set_taxi_transform(newX, newY, newZ);
 
-    if (gameState.isRefueling) {
-        gameState.fuel = Math.min(MAX_FUEL, gameState.fuel + FUEL_PER_SECOND.refuel * dt);
+    if (gameState.isRefueling) buy_fuel(dt);
+
+    // stuck on the ground with an empty tank and no way to refill it
+    const canRefuelHere = gameState.isRefueling && gameState.money > 0;
+    if (taxiPhysics.onGround && gameState.fuel <= 0 && !canRefuelHere) {
+        gameState.strandedTime += dt;
+        if (gameState.strandedTime >= OUT_OF_FUEL_DELAY) {
+            play_overlay(["outOfFuelText"], 1200);
+            lose_life(false);
+            return;
+        }
+    } else {
+        gameState.strandedTime = 0;
     }
 
     set_flame(scene.taxi.thrustFlame1, inputKeys.forward && hasFuel, [0.3, 0.3, 0.5]);
@@ -924,10 +996,7 @@ function render(now) {
     scene.time = elapsed;
 
     if (!gameState.inLevelTransition) {
-        const passenger = gameState.passenger;
-        if (passenger.hasPassenger) {
-            passenger.currentFare = Math.max(0, passenger.currentFare - FARE_DECAY_PER_SECOND * frameTime);
-        }
+        update_fare(frameTime);
         step_physics(frameTime);
     }
 

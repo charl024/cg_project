@@ -93,6 +93,25 @@
       transition: width 0.3s ease;
     }
 
+    .fuel-bar-container.low {
+      animation: fuelFlash 0.5s step-end infinite;
+    }
+
+    @keyframes fuelFlash {
+      50% { border-color: #ff2222; box-shadow: 0 0 8px #ff2222; }
+    }
+
+    .fuel-warning {
+      color: #ff3333;
+      font-size: 14px;
+      animation: blink 0.8s step-end infinite;
+    }
+
+    .crash-text.out-of-fuel-text {
+      color: #ffaa00;
+      text-shadow: 0 0 20px #ffaa00, 0 0 40px #ff6600, 4px 4px 0 #000;
+    }
+
     .lives-display {
       display: flex;
       gap: 5px;
@@ -464,6 +483,7 @@
           <div class="fuel-bar" id="fuelBar"></div>
         </div>
         <span class="fuel-full">F</span>
+        <span class="fuel-warning hidden" id="fuelWarning">LOW FUEL</span>
       </div>
 
       <div class="ui-section">
@@ -480,6 +500,7 @@
     <div id="restartHint" class="restart-hint hidden">PRESS ENTER TO RESTART</div>
 
     <div id="gradeText" class="grade-text hidden"></div>
+    <div id="outOfFuelText" class="crash-text out-of-fuel-text hidden">OUT OF FUEL</div>
 
     <div id="targetPointer" class="target-pointer hidden">
       <div class="pointer-arrow">&#10148;</div>
