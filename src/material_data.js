@@ -88,6 +88,20 @@ const shadow_material = {
     bumpOn: false
 };
 
+// passenger figure
+const passenger_skin_material = {
+    Ka: 0.4,
+    Kd: 0.7,
+    Ks: 0.1,
+    alpha: 8.0,
+    color: colorconvert(240, 190, 150),
+    bumpOn: false
+};
+
+const passenger_shirt_materials = [
+    [230, 60, 60], [60, 120, 230], [250, 250, 250], [150, 80, 200], [40, 190, 170]
+].map(([r, g, b]) => ({ Ka: 0.4, Kd: 0.7, Ks: 0.2, alpha: 10.0, color: colorconvert(r, g, b), bumpOn: false }));
+
 // taxi
 const taxi_paint_material = {
     Ka: 0.3,

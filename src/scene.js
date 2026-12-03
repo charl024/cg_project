@@ -53,6 +53,8 @@ function create_scene(gl, program) {
             terrainColliders: [],
             gpuShapes: [],       // per-level shapes to free when the level is replaced
             goalArrow: null,
+            arrowTarget: null,
+            movers: [],          // platforms that slide or bob (see add_mover)
             currentPickupPlatform: null,
             currentDropoffPlatform: null,
             deathY: -20,
@@ -75,7 +77,25 @@ function create_scene(gl, program) {
         level: empty_level(),
         // flattened disc under the taxi; drawn separately with blending
         shadow: create_model_node({ shape: shapes.cylinder, material: shadow_material }),
+        passengerFigure: null,
     };
+
+    // Small waving person shown on the pickup pad. Origin at the feet.
+    function build_passenger_figure() {
+        const figure = create_model_node({ scale: [1.5, 1.5, 1.5] });
+        const body = create_model_node({ scale: [0.28, 0.9, 0.28], shape: shapes.cylinder, material: passenger_shirt_materials[0] });
+        const head = create_model_node({ position: [0, 1.1, 0], scale: [0.17, 0.17, 0.17], shape: shapes.cube, material: passenger_skin_material });
+        const shoulder = create_model_node({ position: [0.3, 0.8, 0] });
+        const arm = create_model_node({ position: [0, 0.32, 0], scale: [0.06, 0.32, 0.06], shape: shapes.cube, material: passenger_skin_material });
+
+        shoulder.wtransform_cb = () => mat4RotateZ(mat4Identity(), -0.4 + 0.5 * Math.sin(state.time * 9));  // wave
+        add_children(shoulder, arm);
+        for (const part of [body, head, shoulder]) add_children(figure, part);
+        figure.body = body;
+        figure.hidden = true;
+        return figure;
+    }
+    state.passengerFigure = build_passenger_figure();
 
     // Cube node; the unit cube spans [-1, 1], so `scale` is the box's half-size.
     function box(position, scale, material, texture = null, rotation = [0, 0, 0]) {
@@ -130,6 +150,11 @@ function create_scene(gl, program) {
         taxi.thrustFlame2 = part([2.2, -0.3, 0.5], [1.0, 8.0, 1.0], shapes.cone, thrust_flame_material, [0, -Math.PI / 2, 0]);
         taxi.leftFlame = part([0.0, 0.0, -1.4], [0.5, 1.0, 0.5], shapes.cone, side_flame_material, [Math.PI * 2, 0, 0]);
         taxi.rightFlame = part([0.0, 0.0, 1.4], [0.5, 1.0, 0.5], shapes.cone, side_flame_material, [Math.PI, 0, 0]);
+
+        // jets start off; update_taxi sizes them while thrusting
+        for (const jet of [taxi.thrustFlame1, taxi.thrustFlame2, taxi.leftFlame, taxi.rightFlame]) {
+            jet.dynamic = mat4Scale(mat4Identity(), [0, 0, 0]);
+        }
 
         taxi.bounding = { min: [-1.0, -0.5, -0.5], max: [1.0, 1.0, 0.5] };
         return taxi;
@@ -380,7 +405,11 @@ function create_scene(gl, program) {
             if (Math.hypot(point.x - refuelX, point.z - refuelZ) < 12) continue;
 
             const y = 3 + Math.random() * 15;
-            add_platform(base, box([point.x, y, point.z], [4.0, 1.0, 4.0], metal_gray_material));
+            const p = add_platform(base, box([point.x, y, point.z], [4.0, 1.0, 4.0], metal_gray_material));
+            // every third platform slides back and forth along x or z
+            if (state.level.platforms.length % 3 === 0) {
+                add_mover(p, Math.random() < 0.5 ? [1, 0, 0] : [0, 0, 1], 4.0, 6.0);
+            }
         }
 
         add_goal_arrow(base);
@@ -407,11 +436,50 @@ function create_scene(gl, program) {
                 3 + i * vertical_step,
                 Math.sin(angle) * platform_radius
             ];
-            add_platform(base, box(position, [5.0, 1.0, 3.0], metal_red_material, null, [0, angle + Math.PI / 2, 0]));
+            const step = add_platform(base, box(position, [5.0, 1.0, 3.0], metal_red_material, null, [0, angle + Math.PI / 2, 0]));
+            if (i % 3 === 2) add_mover(step, [0, 1, 0], 2.0, 4.5);
         }
 
         add_goal_arrow(base);
         return base;
+    }
+
+    // moving platforms
+
+    // amplitude and period are scaled by the level's difficulty (bigger, faster at higher levels)
+    function add_mover(node, axis, amplitude, period) {
+        const scale = levelDifficulty.moverScale;
+        node.mover = {
+            axis,
+            amplitude: amplitude * scale,
+            period: period / Math.sqrt(scale),
+            phase: Math.random() * 2 * Math.PI,
+            base: [...node.center],
+        };
+        state.level.movers.push(node);
+    }
+
+    // Moves every mover to its position at time t. Returns [{ node, delta }] for this update.
+    function update_movers(t) {
+        const moved = [];
+        for (const node of state.level.movers) {
+            const m = node.mover;
+            const offset = m.amplitude * Math.sin((2 * Math.PI * t) / m.period + m.phase);
+            const target = m.base.map((b, i) => b + m.axis[i] * offset);
+            const delta = target.map((v, i) => v - node.center[i]);
+            set_node_position(node, target);
+            walk_update(node, state.root.world);
+            moved.push({ node, delta });
+        }
+        return moved;
+    }
+
+    // keeps the goal arrow above its (possibly moving) target
+    function update_goal_arrow() {
+        const arrow = state.level.goalArrow;
+        const target = state.level.arrowTarget;
+        if (!arrow || !target) return;
+        arrow.local = mat4Translate(mat4Identity(), [target.center[0], top_of(target) + ARROW_OFFSET_Y, target.center[2]]);
     }
 
     // goal arrow & passengers
@@ -451,12 +519,14 @@ function create_scene(gl, program) {
         add_children(tail, head);
         add_children(base, tail);
         state.level.goalArrow = tail;
+        state.level.arrowTarget = pickup;
     }
 
     function point_goal_arrow_at(platform, material) {
         const arrow = state.level.goalArrow;
         if (!arrow) return;
-        arrow.local = mat4Translate(mat4Identity(), [platform.center[0], top_of(platform) + ARROW_OFFSET_Y, platform.center[2]]);
+        state.level.arrowTarget = platform;
+        update_goal_arrow();
         arrow.material = material;
         arrow.children[0].material = material;
     }
@@ -479,9 +549,10 @@ function create_scene(gl, program) {
 
     // Clears the current pickup/dropoff and chooses a new pickup, avoiding the platform
     // the taxi is parked on after a delivery.
-    function setup_next_passenger() {
+    // `avoid`: a pad not to reuse (e.g. where a passenger just gave up waiting)
+    function setup_next_passenger(avoid = null) {
         const lvl = state.level;
-        const parkedOn = lvl.currentDropoffPlatform;
+        const parkedOn = avoid || lvl.currentDropoffPlatform;
 
         for (const p of [lvl.currentPickupPlatform, lvl.currentDropoffPlatform]) {
             if (p) {
@@ -536,7 +607,10 @@ function create_scene(gl, program) {
         return [Math.cos(angle) * w.wind * gust, Math.sin(angle) * w.wind * gust];
     }
 
-    function regenerate_level() {
+    let levelDifficulty = { moverScale: 1 };
+
+    function regenerate_level(difficulty = { moverScale: 1 }) {
+        levelDifficulty = difficulty;
         for (const shape of state.level.gpuShapes) shape.dispose();
         state.level = empty_level();
         set_random_weather();
@@ -565,6 +639,8 @@ function create_scene(gl, program) {
         setup_next_passenger,
         set_random_weather,
         set_weather,
+        update_movers,
+        update_goal_arrow,
         get_wind,
         get_ground_drag: () => state.weather.config.groundDrag,
         get_fare_bonus: () => state.weather.config.fareBonus ?? 1,

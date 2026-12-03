@@ -286,18 +286,130 @@
       100% { opacity: 0; transform: translate(-50%, -110%) scale(1); }
     }
 
-    .restart-hint {
+    /* game over: score, best, restart prompt (stays up until Enter) */
+    .gameover-panel {
       position: absolute;
-      top: 62%;
+      top: 56%;
       left: 50%;
       transform: translateX(-50%);
       font-family: 'Courier New', monospace;
+      font-weight: bold;
+      text-align: center;
+      white-space: pre;
+      z-index: 201;
+      pointer-events: none;
+    }
+
+    .final-score {
+      font-size: 26px;
+      color: #ffd700;
+      text-shadow: 0 0 10px #ff9900, 2px 2px 0 #000;
+    }
+
+    .new-high-score {
+      margin-top: 6px;
+      font-size: 22px;
+      color: #00ff99;
+      text-shadow: 0 0 12px #00ff99, 2px 2px 0 #000;
+      animation: blink 0.6s step-end infinite;
+    }
+
+    .restart-hint {
+      margin-top: 14px;
       font-size: 24px;
+      color: #fff;
+      text-shadow: 0 0 10px #ff00ff, 2px 2px 0 #000;
+      animation: blink 1s step-end infinite;
+    }
+
+    .pause-text {
+      position: absolute;
+      top: 40%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-family: 'Courier New', monospace;
+      font-size: 64px;
+      font-weight: bold;
+      text-align: center;
+      color: #9fdcff;
+      text-shadow: 0 0 20px #0088ff, 4px 4px 0 #000;
+      z-index: 210;
+      pointer-events: none;
+    }
+
+    .pause-hint {
+      font-size: 20px;
+      margin-top: 8px;
+    }
+
+    /* title screen over the (paused) first level */
+    .start-screen {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: radial-gradient(ellipse at center, rgba(10, 5, 30, 0.75) 0%, rgba(0, 0, 0, 0.9) 100%);
+      font-family: 'Courier New', monospace;
+      color: #cde8ff;
+      z-index: 220;
+      pointer-events: none;
+    }
+
+    .start-screen.hidden {
+      display: none;
+    }
+
+    .start-title {
+      font-size: 72px;
+      font-weight: bold;
+      color: #fffbcc;
+      text-shadow: 0 0 10px #ffd700, 0 0 30px #ff9900, 4px 4px 0 #000;
+    }
+
+    .start-subtitle {
+      font-size: 22px;
+      letter-spacing: 0.3em;
+      color: #9fdcff;
+      margin-top: -10px;
+    }
+
+    .start-controls {
+      display: grid;
+      grid-template-columns: auto auto;
+      gap: 4px 32px;
+      font-size: 16px;
+      margin-top: 10px;
+    }
+
+    .start-controls b {
+      color: #ffd700;
+    }
+
+    .start-goal {
+      max-width: 620px;
+      text-align: center;
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    .start-goal .green { color: #33ff66; }
+    .start-goal .yellow { color: #ffcc00; }
+    .start-goal b { color: #ffd700; }
+
+    .start-best {
+      font-size: 20px;
+      font-weight: bold;
+      color: #ffd700;
+    }
+
+    .start-prompt {
+      font-size: 26px;
       font-weight: bold;
       color: #fff;
       text-shadow: 0 0 10px #ff00ff, 2px 2px 0 #000;
-      z-index: 201;
-      pointer-events: none;
       animation: blink 1s step-end infinite;
     }
 
@@ -522,7 +634,30 @@
 
     <div id="gameOverOverlay" class="gameover-overlay hidden"></div>
     <div id="gameOverText" class="gameover-text hidden">GAME OVER</div>
-    <div id="restartHint" class="restart-hint hidden">PRESS ENTER TO RESTART</div>
+    <div id="gameOverPanel" class="gameover-panel hidden">
+      <div id="finalScore" class="final-score">SCORE $0.00</div>
+      <div id="newHighScore" class="new-high-score hidden">NEW HIGH SCORE!</div>
+      <div class="restart-hint">PRESS ENTER TO RESTART</div>
+    </div>
+
+    <div id="pauseText" class="pause-text hidden">PAUSED<div class="pause-hint">PRESS P TO RESUME</div></div>
+
+    <div id="startScreen" class="start-screen hidden">
+      <div class="start-title">SPACE TAXI</div>
+      <div class="start-subtitle">ANOTHER DIMENSION</div>
+      <div class="start-controls">
+        <div><b>W / S</b> forward / back</div>
+        <div><b>A / D</b> turn</div>
+        <div><b>Q / E</b> strafe</div>
+        <div><b>SPACE</b> thrust up</div>
+        <div><b>R</b> respawn (costs a life)</div>
+        <div><b>P</b> pause &nbsp; <b>C</b> CRT mode</div>
+      </div>
+      <div class="start-goal">Pick up passengers at the <span class="green">green</span> pad, fly them to the
+        <span class="yellow">yellow</span> one. Land softly: watch <b>VERT</b>. Refuel on blue pads ($).</div>
+      <div id="startBest" class="start-best">BEST $0.00</div>
+      <div class="start-prompt">PRESS ENTER TO START</div>
+    </div>
 
     <div id="gradeText" class="grade-text hidden"></div>
     <div id="outOfFuelText" class="crash-text out-of-fuel-text hidden">OUT OF FUEL</div>

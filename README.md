@@ -15,6 +15,8 @@ Create a 3D version of the classic Commodore 64 game **Space Taxi**. The game wi
 - **Space / Shift**: Vertical thrust (fly upward)
 
 **Game Controls:**
+- **Enter**: Start / restart after game over
+- **P**: Pause / resume
 - **R**: Reset taxi to spawn (costs 1 life)
 - **N**: Generate new random level
 - **Mouse Wheel**: Zoom camera in/out

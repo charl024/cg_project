@@ -168,17 +168,26 @@ const camera = {
     lookAhead: 12,
     zoomLevel: 1.0,
     targetZoom: 2.0,
+    heading: 0,     // lags behind the taxi's heading
+    height: 0,      // lags behind the taxi's altitude
 };
 
 addEventListener("wheel", (e) => {
     camera.targetZoom = Math.max(0.5, Math.min(2.0, camera.targetZoom + e.deltaY * 0.001));
 });
 
-// chase camera behind the taxi, looking ahead along its heading
+// Chase camera behind the taxi, looking ahead along its heading. It eases toward the taxi's
+// heading and altitude (dt = 0 snaps it there).
 function update_camera(dt) {
-    const { x, y, z } = taxiPhysics.position;
-    const forwardX = Math.sin(taxiPhysics.heading);
-    const forwardZ = Math.cos(taxiPhysics.heading);
+    const { x, z } = taxiPhysics.position;
+    const follow = dt > 0 ? 1 - Math.exp(-CAMERA_FOLLOW_RATE * dt) : 1;
+    const turn = Math.atan2(Math.sin(taxiPhysics.heading - camera.heading), Math.cos(taxiPhysics.heading - camera.heading));
+    camera.heading += turn * follow;
+    camera.height += (taxiPhysics.position.y - camera.height) * (dt > 0 ? 1 - Math.exp(-6 * dt) : 1);
+
+    const y = camera.height;
+    const forwardX = Math.sin(camera.heading);
+    const forwardZ = Math.cos(camera.heading);
 
     camera.zoomLevel += (camera.targetZoom - camera.zoomLevel) * 3.0 * dt;
     const distance = camera.offsetBehind * camera.zoomLevel;
@@ -261,6 +270,38 @@ const FARE_GRACE_BASE = 5.0;         // seconds, plus trip length / FARE_GRACE_S
 const FARE_GRACE_SPEED = 6.0;
 const FARE_FLOOR = 0.25;             // fraction of the starting fare
 const FARE_DECAY_PER_SECOND = 1.0;
+const WALL_CRASH_SPEED = 8.0;        // hitting a wall at least this fast (along x or z) is a crash
+const CAMERA_FOLLOW_RATE = 4.0;      // how quickly the camera swings round behind the taxi (1/s)
+const HIGH_SCORE_KEY = "spaceTaxi.highScore";
+
+// Per-level tuning; everything gets a little harder each level.
+function difficulty(level) {
+    const n = level - 1;
+    return {
+        gravityScale: Math.min(1.4, 1 + 0.04 * n),
+        windScale: 1 + 0.1 * n,
+        patience: Math.max(15, 45 - 2 * n),          // seconds a passenger waits for pickup
+        fareDecay: FARE_DECAY_PER_SECOND * (1 + 0.1 * n),
+        moverScale: Math.min(2, 1 + 0.1 * n),        // moving platforms: bigger, faster swings
+    };
+}
+let levelRules = difficulty(1);
+
+function load_high_score() {
+    try {
+        return parseFloat(localStorage.getItem(HIGH_SCORE_KEY)) || 0;
+    } catch {
+        return 0;  // storage unavailable (e.g. privacy mode)
+    }
+}
+
+function save_high_score(value) {
+    try {
+        localStorage.setItem(HIGH_SCORE_KEY, String(value));
+    } catch {
+        // ignore
+    }
+}
 const LEVEL_TRANSITION_MS = 1500;
 
 const taxiPhysics = {
@@ -274,6 +315,7 @@ const taxiPhysics = {
     maxVelocityY: 12.0,
     maxVelocityXZ: 18.0,
     onGround: false,
+    groundNode: null,     // what the taxi is standing on (moving platforms carry it)
     airDrag: 0.99,
     groundDrag: 0.9,
 };
@@ -287,6 +329,11 @@ function new_game_state() {
         strandedTime: 0,
         isGameOver: false,
         inLevelTransition: false,
+        started: false,
+        paused: false,
+        waitingFor: null,        // pickup pad whose passenger is currently waiting
+        patienceLeft: 0,
+        passengersSeen: 0,
         passenger: {
             hasPassenger: false,
             dropoffPlatform: null,
@@ -393,9 +440,12 @@ function update_ui() {
 
     // fare: white while the grace period lasts, then green -> yellow -> orange as it shrinks
     const passenger = gameState.passenger;
-    const fareText = passenger.hasPassenger ? `$${passenger.currentFare.toFixed(2)}` : "--";
+    const waiting = !passenger.hasPassenger && gameState.waitingFor;
+    const fareText = passenger.hasPassenger ? `$${passenger.currentFare.toFixed(2)}`
+        : waiting ? `WAIT ${Math.ceil(gameState.patienceLeft)}s` : "--";
     const fraction = passenger.hasPassenger ? passenger.currentFare / passenger.startFare : 0;
-    const fareColor = !passenger.hasPassenger ? "#888"
+    const fareColor = waiting ? (gameState.patienceLeft < 10 ? "#ff6600" : "#ffffff")
+        : !passenger.hasPassenger ? "#888"
         : passenger.graceLeft > 0 ? "#ffffff"
         : fraction > 0.66 ? "#00ff00" : fraction > 0.4 ? "#ffff00" : "#ff6600";
     show("fare", fareText + fareColor, () => {
@@ -430,8 +480,10 @@ function place_taxi_at_spawn() {
     Object.assign(taxiPhysics.velocity, { x: 0, y: 0, z: 0 });
     taxiPhysics.heading = 0;
     taxiPhysics.onGround = false;
+    taxiPhysics.groundNode = null;
     gameState.strandedTime = 0;
     place_taxi(spawn.x, spawn.y, spawn.z);
+    update_camera(0);
 }
 
 function clear_passenger() {
@@ -464,15 +516,62 @@ function trigger_game_over() {
     gameState.isGameOver = true;
     Object.assign(taxiPhysics.velocity, { x: 0, y: 0, z: 0 });
     for (const action in inputKeys) inputKeys[action] = false;
-    play_overlay(["gameOverOverlay", "gameOverText", "restartHint"]);
+
+    const best = load_high_score();
+    const isNewBest = gameState.money > best;
+    if (isNewBest) save_high_score(gameState.money);
+    document.getElementById("finalScore").textContent =
+        `SCORE $${gameState.money.toFixed(2)}   BEST $${Math.max(best, gameState.money).toFixed(2)}`;
+    document.getElementById("newHighScore").classList.toggle("hidden", !isNewBest);
+
+    play_overlay(["gameOverOverlay", "gameOverText", "gameOverPanel"]);
     pointerEl.root.classList.add("hidden");
 }
 
 function restart_game() {
     gameState = new_game_state();
+    gameState.started = true;
     startTime = performance.now();
-    hide_overlay(["gameOverOverlay", "gameOverText", "restartHint"]);
+    hide_overlay(["gameOverOverlay", "gameOverText", "gameOverPanel"]);
     generate_new_level();
+}
+
+function show_start_screen() {
+    document.getElementById("startBest").textContent = `BEST $${load_high_score().toFixed(2)}`;
+    document.getElementById("startScreen").classList.remove("hidden");
+}
+
+function start_game() {
+    gameState.started = true;
+    document.getElementById("startScreen").classList.add("hidden");
+}
+
+function set_paused(paused) {
+    gameState.paused = paused;
+    document.getElementById("pauseText").classList.toggle("hidden", !paused);
+}
+
+// A waiting passenger gives up after levelRules.patience seconds; a new one appears elsewhere.
+function update_patience(dt) {
+    const pickup = scene.level.currentPickupPlatform;
+    if (gameState.passenger.hasPassenger || !pickup) {
+        gameState.waitingFor = null;
+        return;
+    }
+    if (gameState.waitingFor !== pickup) {
+        gameState.waitingFor = pickup;
+        gameState.patienceLeft = levelRules.patience;
+        gameState.passengersSeen++;
+        scene.passengerFigure.body.material =
+            passenger_shirt_materials[gameState.passengersSeen % passenger_shirt_materials.length];
+        return;
+    }
+    gameState.patienceLeft -= dt;
+    if (gameState.patienceLeft <= 0) {
+        show_grade("PASSENGER GAVE UP", "#bbbbbb");
+        scene_builder.setup_next_passenger(pickup);
+        gameState.waitingFor = null;
+    }
 }
 
 // pick up or drop off when the taxi is on a goal platform
@@ -490,6 +589,7 @@ function serve_platform(platform, grade) {
         pickup_passenger(platform);
         if (passenger.hasPassenger) show_grade(grade.label, grade.color);
     } else if (passenger.hasPassenger && platform === passenger.dropoffPlatform) {
+        departingPassenger = { pad: platform, since: scene.time };
         const earned = deliver_passenger(grade);
         show_grade(`${grade.label} ×${grade.multiplier}  +$${earned.toFixed(2)}`, grade.color);
     }
@@ -515,7 +615,7 @@ function update_fare(dt) {
         passenger.graceLeft = Math.max(0, passenger.graceLeft - dt);
         return;
     }
-    passenger.currentFare = Math.max(passenger.startFare * FARE_FLOOR, passenger.currentFare - FARE_DECAY_PER_SECOND * dt);
+    passenger.currentFare = Math.max(passenger.startFare * FARE_FLOOR, passenger.currentFare - levelRules.fareDecay * dt);
 }
 
 // returns the amount earned
@@ -537,8 +637,11 @@ function generate_new_level() {
     clearTimeout(levelTransitionTimer);
     levelTransitionTimer = null;
     gameState.inLevelTransition = false;
+    gameState.waitingFor = null;
 
-    scene_builder.regenerate_level();
+    levelRules = difficulty(gameState.currentLevel);
+    scene_builder.regenerate_level(levelRules);
+    scene_builder.update_movers(physicsTime);
     clear_passenger();
     gameState.fuel = MAX_FUEL;
     place_taxi_at_spawn();
@@ -598,10 +701,13 @@ document.addEventListener("keydown", (e) => {
 
     switch (e.key) {
         case "r": case "R":
-            if (!gameState.isGameOver && !gameState.inLevelTransition) lose_life(false);
+            if (playing() && !gameState.inLevelTransition) lose_life(false);
             break;
         case "n": case "N":
-            if (!gameState.isGameOver) generate_new_level();
+            if (playing()) generate_new_level();
+            break;
+        case "p": case "P":
+            if (gameState.started && !gameState.isGameOver) set_paused(!gameState.paused);
             break;
         case "c": case "C":
             set_crt(!crtEnabled);
@@ -610,7 +716,8 @@ document.addEventListener("keydown", (e) => {
             scene_builder.set_random_weather();
             break;
         case "Enter":
-            if (gameState.isGameOver) restart_game();
+            if (!gameState.started) start_game();
+            else if (gameState.isGameOver) restart_game();
             break;
     }
 });
@@ -620,10 +727,15 @@ document.addEventListener("keyup", (e) => {
     if (action) inputKeys[action] = false;
 });
 
-// keys released while the window is unfocused never send keyup
+// keys released while the window is unfocused never send keyup; also pause the game
 addEventListener("blur", () => {
     for (const action in inputKeys) inputKeys[action] = false;
+    if (playing()) set_paused(true);
 });
+
+function playing() {
+    return gameState.started && !gameState.paused && !gameState.isGameOver;
+}
 
 // ---------- Physics ----------
 
@@ -716,10 +828,11 @@ function update_taxi(dt) {
         accelZ = (dirZ / len) * taxiPhysics.moveAccel;
     }
     // empty tank: weaker pull plus air drag sized so the glide settles at exactly GLIDE_MAX_DESCENT
-    const glideGravity = taxiPhysics.gravity * GLIDE_GRAVITY_SCALE;
+    const gravity = taxiPhysics.gravity * levelRules.gravityScale;
+    const glideGravity = gravity * GLIDE_GRAVITY_SCALE;
     const accelY = !hasFuel ? -glideGravity - (glideGravity / GLIDE_MAX_DESCENT) * velocity.y
-        : inputKeys.thrust ? taxiPhysics.thrustPower - taxiPhysics.gravity
-        : -taxiPhysics.gravity;
+        : inputKeys.thrust ? taxiPhysics.thrustPower - gravity
+        : -gravity;
 
     velocity.x += accelX * dt;
     velocity.y += accelY * dt;
@@ -727,7 +840,7 @@ function update_taxi(dt) {
 
     // wind only pushes the taxi while it's in the air
     if (!taxiPhysics.onGround) {
-        const [windX, windZ] = scene_builder.get_wind(physicsTime);
+        const [windX, windZ] = scene_builder.get_wind(physicsTime).map(w => w * levelRules.windScale);
         velocity.x += windX * dt;
         velocity.z += windZ * dt;
     }
@@ -777,6 +890,8 @@ function update_taxi(dt) {
         }
     }
 
+    taxiPhysics.groundNode = taxiPhysics.onGround ? landedOn : null;
+
     if (taxiPhysics.onGround) {
         if (!wasOnGround) {
             const grade = grade_landing(impactSpeed);
@@ -790,10 +905,14 @@ function update_taxi(dt) {
         }
     }
 
-    // horizontal: cancel movement along an axis that runs into a wall
+    // horizontal: cancel movement along an axis that runs into a wall (a hard hit is a crash)
     let newX = currentX + velocity.x * dt;
     place_taxi(newX, newY, currentZ);
     if (wall_hits().length > 0) {
+        if (Math.abs(velocity.x) >= WALL_CRASH_SPEED) {
+            lose_life(true);
+            return;
+        }
         newX = currentX;
         velocity.x = 0;
     }
@@ -801,6 +920,10 @@ function update_taxi(dt) {
     let newZ = currentZ + velocity.z * dt;
     place_taxi(newX, newY, newZ);
     if (wall_hits().length > 0) {
+        if (Math.abs(velocity.z) >= WALL_CRASH_SPEED) {
+            lose_life(true);
+            return;
+        }
         newZ = currentZ;
         velocity.z = 0;
     }
@@ -883,6 +1006,36 @@ function update_pad_glow(time, surfaceBelow) {
     target.emissive = color.map(c => c * strength);
 }
 
+// ---------- Passenger figure ----------
+
+const PASSENGER_EXIT_TIME = 1.5;  // seconds a delivered passenger stays visible, walking off the pad
+let departingPassenger = null;    // { pad, since }
+
+// Stands the figure near a corner of the pickup pad, or walks a delivered passenger off the drop-off pad.
+function update_passenger_figure(time) {
+    const figure = scene.passengerFigure;
+    let pad = null;
+    let walk = 0;
+
+    if (departingPassenger && time - departingPassenger.since < PASSENGER_EXIT_TIME &&
+        scene.level.platforms.includes(departingPassenger.pad)) {
+        pad = departingPassenger.pad;
+        walk = (time - departingPassenger.since) / PASSENGER_EXIT_TIME;
+    } else if (!gameState.passenger.hasPassenger) {
+        pad = scene.level.currentPickupPlatform;
+    }
+
+    figure.hidden = !pad;
+    if (!pad) return;
+
+    const { center, axes, halfsize } = pad.world_bounding;
+    const k = 0.6 + 0.35 * walk;  // toward the corner, then off toward the edge
+    const position = [0, 1, 2].map(i => center[i] + axes[0][i] * halfsize[0] * k + axes[2][i] * halfsize[2] * k);
+    position[1] = center[1] + halfsize[1];
+    figure.local = placement_matrix(position, [0, Math.atan2(axes[0][0], axes[0][2]), 0]);
+    walk_update(figure, mat4Identity());
+}
+
 // ---------- Target pointer ----------
 
 const POINTER_MARGIN = 40;      // px from the screen edge when pinned
@@ -934,7 +1087,7 @@ const pointerEl = {
 };
 
 function update_target_pointer(view) {
-    const info = gameState.inLevelTransition ? null : compute_target_pointer(view);
+    const info = gameState.inLevelTransition || !gameState.started ? null : compute_target_pointer(view);
     pointerEl.root.classList.toggle("hidden", !info);
     if (!info) return;
 
@@ -985,6 +1138,7 @@ function draw_frame(elapsed) {
     const view = compute_view_matrix();
     set_global_uniforms(view);
     walk_draw(scene.root, uniforms);
+    walk_draw(scene.passengerFigure, uniforms);
     draw_shadow();
     update_target_pointer(view);
 
@@ -994,12 +1148,41 @@ function draw_frame(elapsed) {
     }
 }
 
+// Advances moving platforms. The taxi rides the one it stands on, and is shoved by any that move into it.
+function move_platforms() {
+    const moved = scene_builder.update_movers(physicsTime);
+    if (moved.length === 0) return;
+
+    const p = taxiPhysics.position;
+    for (const { node, delta } of moved) {
+        if (taxiPhysics.onGround && taxiPhysics.groundNode === node) {
+            p.x += delta[0];
+            p.y += delta[1];
+            p.z += delta[2];
+        }
+    }
+    place_taxi(p.x, p.y, p.z);
+
+    const bottom = taxi_bottom();
+    for (const { node, delta } of moved) {
+        if (node === taxiPhysics.groundNode) continue;
+        const top = node.world_bounding.center[1] + node.world_bounding.halfsize[1];
+        if (top - bottom > CONTACT_EPS && oriented_bounding_box_intersection(scene.taxi, node)) {
+            p.x += delta[0];
+            p.y += Math.max(0, delta[1]);
+            p.z += delta[2];
+            place_taxi(p.x, p.y, p.z);
+        }
+    }
+}
+
 function step_physics(frameTime) {
     physicsBacklog += frameTime;
     while (physicsBacklog >= FIXED_DT) {
         physicsBacklog -= FIXED_DT;
         physicsTime += FIXED_DT;
         const lives = gameState.lives;
+        move_platforms();
         update_taxi(FIXED_DT);
 
         if (!gameState.isGameOver && taxiPhysics.position.y < scene.level.deathY) {
@@ -1027,8 +1210,9 @@ function render(now) {
 
     scene.time = elapsed;
 
-    if (!gameState.inLevelTransition) {
+    if (playing() && !gameState.inLevelTransition) {
         update_fare(frameTime);
+        update_patience(frameTime);
         step_physics(frameTime);
     }
 
@@ -1036,9 +1220,11 @@ function render(now) {
     scene_builder.update_lights(frameTime);
     update_ui();
 
-    // only the taxi and the goal arrow move; everything else keeps the transform computed at load
+    // only the taxi, the goal arrow and moving platforms move; everything else keeps the transform computed at load
     walk_update(scene.taxi, scene.root.world);
+    scene_builder.update_goal_arrow();
     if (scene.level.goalArrow) walk_update(scene.level.goalArrow, scene.root.world);
+    update_passenger_figure(elapsed);
     update_pad_glow(elapsed, update_shadow());
     draw_frame(elapsed);
 
@@ -1048,4 +1234,5 @@ function render(now) {
 // Start right away: textures stream in while the game runs (see create_texture placeholders).
 set_crt(true);
 generate_new_level();
+show_start_screen();
 requestAnimationFrame(render);

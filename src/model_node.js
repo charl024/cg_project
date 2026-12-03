@@ -9,13 +9,9 @@ function create_model_node({
     material = null,
     texture = null,
 } = {}) {
-    let local = mat4Translate(mat4Identity(), position);
-    local = mat4RotateX(local, rotation[0]);
-    local = mat4RotateY(local, rotation[1]);
-    local = mat4RotateZ(local, rotation[2]);
-
     return {
-        local,
+        local: placement_matrix(position, rotation),
+        rotation,
         dynamic: mat4Scale(mat4Identity(), scale),
         world: mat4Identity(),
         normalMatrix: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
@@ -31,6 +27,23 @@ function create_model_node({
             halfsize: [1, 1, 1]
         },
     };
+}
+
+function placement_matrix(position, rotation) {
+    let m = mat4Translate(mat4Identity(), position);
+    m = mat4RotateX(m, rotation[0]);
+    m = mat4RotateY(m, rotation[1]);
+    return mat4RotateZ(m, rotation[2]);
+}
+
+// Moves a node (keeping its rotation); also updates node.center when it has one.
+function set_node_position(node, position) {
+    node.local = placement_matrix(position, node.rotation);
+    if (node.center) {
+        node.center[0] = position[0];
+        node.center[1] = position[1];
+        node.center[2] = position[2];
+    }
 }
 
 function add_children(parent, child) {
@@ -51,6 +64,7 @@ function walk_update(node, parent_world) {
 }
 
 function walk_draw(node, uniforms) {
+    if (node.hidden) return;
     if (node.shape) {
         node.shape.draw(uniforms, node.material, node.texture, node.world, node.normalMatrix, node.emissive, node.opacity);
     }
