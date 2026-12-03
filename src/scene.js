@@ -25,6 +25,17 @@ function create_scene(gl, program) {
     };
     const WEATHER_LIST = Object.keys(WEATHER_TYPES);
 
+    // Gameplay effects. wind: push in units/s² while airborne; gust: how much it varies (0..1);
+    // groundDrag: replaces the taxi's ground friction (closer to 1 = more slippery); fareBonus: fare multiplier.
+    const WEATHER_EFFECTS = {
+        storm:    { wind: 3.0, gust: 0.8 },
+        rainy:    { wind: 1.0, gust: 0.3 },
+        snowy:    { groundDrag: 0.98 },
+        blizzard: { wind: 2.5, gust: 0.5, groundDrag: 0.98 },
+        foggy:    { fareBonus: 1.25 },
+    };
+    for (const [type, effects] of Object.entries(WEATHER_EFFECTS)) Object.assign(WEATHER_TYPES[type], effects);
+
     const MAX_LEVELS = 4;
     const BASE_WIDTH = 50;
     const BASE_LENGTH = 50;
@@ -52,7 +63,7 @@ function create_scene(gl, program) {
         bumpStrength: 100.0,
         viewDirection: [0, 0, 0],
         time: 0.0,
-        weather: { current: "clear", config: WEATHER_TYPES.clear },
+        weather: { current: "clear", config: WEATHER_TYPES.clear, windAngle: 0 },
         lights: {
             dir1: norm([-0.3, -1.0, -0.2]),
             dir2: norm([0.2, -1.0, 0.4]),
@@ -505,11 +516,24 @@ function create_scene(gl, program) {
         }
     }
 
-    function set_random_weather() {
-        const type = WEATHER_LIST[Math.floor(Math.random() * WEATHER_LIST.length)];
+    function set_weather(type) {
         state.weather.current = type;
         state.weather.config = WEATHER_TYPES[type];
+        state.weather.windAngle = Math.random() * 2 * Math.PI;
         update_lights();
+    }
+
+    function set_random_weather() {
+        set_weather(WEATHER_LIST[Math.floor(Math.random() * WEATHER_LIST.length)]);
+    }
+
+    // horizontal wind acceleration [x, z] at time t: gusting strength, direction wandering ±15°
+    function get_wind(t) {
+        const w = state.weather.config;
+        if (!w.wind) return [0, 0];
+        const gust = 1 + w.gust * (0.6 * Math.sin(1.3 * t) + 0.4 * Math.sin(2.9 * t + 1.7));
+        const angle = state.weather.windAngle + 0.25 * Math.sin(0.7 * t);
+        return [Math.cos(angle) * w.wind * gust, Math.sin(angle) * w.wind * gust];
     }
 
     function regenerate_level() {
@@ -540,6 +564,10 @@ function create_scene(gl, program) {
         assign_dropoff,
         setup_next_passenger,
         set_random_weather,
+        set_weather,
+        get_wind,
+        get_ground_drag: () => state.weather.config.groundDrag,
+        get_fare_bonus: () => state.weather.config.fareBonus ?? 1,
         get_weather_sky_color: () => state.weather.config.skyColor,
         get_weather_name: () => state.weather.config.name,
         get_fog_density: () => state.weather.config.fog,

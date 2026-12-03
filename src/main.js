@@ -323,6 +323,9 @@ const hud = {
     descent: document.getElementById("descentDisplay"),
     fuelGauge: document.querySelector(".fuel-bar-container"),
     fuelWarning: document.getElementById("fuelWarning"),
+    weatherName: document.getElementById("weatherName"),
+    windArrow: document.getElementById("windArrow"),
+    fareBonus: document.getElementById("fareBonus"),
     gradeText: document.getElementById("gradeText"),
     fuelBar: document.getElementById("fuelBar"),
     tripTimer: document.getElementById("tripTimer"),
@@ -368,6 +371,25 @@ function update_ui() {
 
     show("lives", gameState.lives, lives =>
         hud.lifeIcons.forEach((icon, i) => icon.classList.toggle("lost", i >= lives)));
+
+    // weather chip: name, wind arrow (relative to the camera view), fog fare bonus
+    const weather = scene.weather;
+    show("weather", weather.current, () => {
+        hud.weatherName.textContent = weather.config.name.toUpperCase();
+        const bonus = scene_builder.get_fare_bonus();
+        hud.fareBonus.textContent = `×${bonus} FARES`;
+        hud.fareBonus.classList.toggle("hidden", bonus === 1);
+    });
+    const [windX, windZ] = scene_builder.get_wind(physicsTime);
+    const windStrength = Math.hypot(windX, windZ);
+    hud.windArrow.classList.toggle("hidden", windStrength === 0);
+    if (windStrength > 0) {
+        const v = compute_view_matrix();
+        const right = windX * v[0] + windZ * v[8];        // view-space x: screen right
+        const away = -(windX * v[2] + windZ * v[10]);     // -view-space z: into the screen
+        const angle = Math.atan2(-away, right);
+        hud.windArrow.style.transform = `rotate(${angle.toFixed(2)}rad) scale(${(0.7 + windStrength / 8).toFixed(2)})`;
+    }
 
     // fare: white while the grace period lasts, then green -> yellow -> orange as it shrinks
     const passenger = gameState.passenger;
@@ -481,7 +503,7 @@ function pickup_passenger(platform) {
     const passenger = gameState.passenger;
     passenger.hasPassenger = true;
     passenger.dropoffPlatform = dropoff;
-    passenger.startFare = FARE_BASE + FARE_PER_UNIT * trip;
+    passenger.startFare = (FARE_BASE + FARE_PER_UNIT * trip) * scene_builder.get_fare_bonus();
     passenger.currentFare = passenger.startFare;
     passenger.graceLeft = FARE_GRACE_BASE + trip / FARE_GRACE_SPEED;
 }
@@ -703,9 +725,17 @@ function update_taxi(dt) {
     velocity.y += accelY * dt;
     velocity.z += accelZ * dt;
 
+    // wind only pushes the taxi while it's in the air
+    if (!taxiPhysics.onGround) {
+        const [windX, windZ] = scene_builder.get_wind(physicsTime);
+        velocity.x += windX * dt;
+        velocity.z += windZ * dt;
+    }
+
 
     // drag constants are tuned per 1/60 s; scale them to the step length
-    const drag = Math.pow(taxiPhysics.onGround ? taxiPhysics.groundDrag : taxiPhysics.airDrag, dt * 60);
+    const groundDrag = scene_builder.get_ground_drag() ?? taxiPhysics.groundDrag;  // snow is slippery
+    const drag = Math.pow(taxiPhysics.onGround ? groundDrag : taxiPhysics.airDrag, dt * 60);
     velocity.x *= drag;
     velocity.z *= drag;
 
@@ -941,6 +971,7 @@ const MAX_FRAME_TIME = 0.25;  // after a long stall, drop the backlog instead of
 let lastTime = performance.now();
 let startTime = performance.now();
 let physicsBacklog = 0;
+let physicsTime = 0;  // seconds of simulated time (drives wind gusts)
 
 function draw_frame(elapsed) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, crtEnabled ? sceneTarget.framebuffer : null);
@@ -967,6 +998,7 @@ function step_physics(frameTime) {
     physicsBacklog += frameTime;
     while (physicsBacklog >= FIXED_DT) {
         physicsBacklog -= FIXED_DT;
+        physicsTime += FIXED_DT;
         const lives = gameState.lives;
         update_taxi(FIXED_DT);
 
