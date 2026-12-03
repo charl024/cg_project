@@ -228,40 +228,6 @@
       animation: gameOverTextAnim 2.2s ease-out forwards;
     }
 
-    /* points at the current goal pad: floats above it, or sits on the screen edge when it's off screen */
-    .target-pointer {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 0;
-      height: 0;
-      font-family: 'Courier New', monospace;
-      font-weight: bold;
-      text-shadow: 0 0 8px currentColor, 2px 2px 0 #000;
-      z-index: 150;
-      pointer-events: none;
-    }
-
-    .pointer-arrow {
-      position: absolute;
-      left: -16px;
-      top: -20px;
-      width: 32px;
-      height: 40px;
-      line-height: 40px;
-      font-size: 34px;
-      text-align: center;
-    }
-
-    .pointer-label {
-      position: absolute;
-      left: -40px;
-      top: 22px;
-      width: 80px;
-      text-align: center;
-      font-size: 16px;
-    }
-
     /* landing grade / fare popup */
     .grade-text {
       position: absolute;
@@ -662,10 +628,6 @@
     <div id="gradeText" class="grade-text hidden"></div>
     <div id="outOfFuelText" class="crash-text out-of-fuel-text hidden">OUT OF FUEL</div>
 
-    <div id="targetPointer" class="target-pointer hidden">
-      <div class="pointer-arrow">&#10148;</div>
-      <div class="pointer-label">0m</div>
-    </div>
 
     <div id="levelOverlay" class="level-overlay hidden"></div>
     <div id="levelText" class="level-text hidden">LEVEL 2</div>
